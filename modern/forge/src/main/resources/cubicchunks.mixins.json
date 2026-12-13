@@ -19,5 +19,11 @@
   },
   "overwrites": {
     "requireAnnotations": true
-  }
+  },
+  "client": [
+    "core.common.client.MixinViewArea",
+    "core.common.client.MixinSectionUpdateTracker",
+    "core.common.client.MixinSectionOcclusionGraph",
+    "core.common.client.MixinRenderSectionRegion"
+  ]
 }

@@ -6,7 +6,6 @@ import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.core.SectionPos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,11 +38,6 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
         return level;
     }
 
-    private static SectionRenderDispatcher dispatcher() {
-        Minecraft minecraft = Minecraft.getInstance();
-        return minecraft.levelRenderer == null ? null : minecraft.levelRenderer.sectionRenderDispatcher();
-    }
-
     @Override
     public void cubeReceived(LevelCube cube) {
         ClientLevel level = currentLevel();
@@ -54,16 +48,15 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
         int sectionX = pos.getX() * LevelCube.SECTIONS_PER_AXIS;
         int sectionY = pos.getY() * LevelCube.SECTIONS_PER_AXIS;
         int sectionZ = pos.getZ() * LevelCube.SECTIONS_PER_AXIS;
-        SectionRenderDispatcher dispatcher = dispatcher();
         boolean outOfRange = CubicRenderMath.isOutsideVanillaSections(sectionY,
                 level.getMinSectionY(), level.getMaxSectionY() + 1);
         for (int sx = sectionX; sx < sectionX + LevelCube.SECTIONS_PER_AXIS; sx++) {
             for (int sy = sectionY; sy < sectionY + LevelCube.SECTIONS_PER_AXIS; sy++) {
                 for (int sz = sectionZ; sz < sectionZ + LevelCube.SECTIONS_PER_AXIS; sz++) {
                     markDirty(level, sx, sy, sz);
-                    if (dispatcher != null && CubicRenderMath.isOutsideVanillaSections(sy,
+                    if (CubicRenderMath.isOutsideVanillaSections(sy,
                             level.getMinSectionY(), level.getMaxSectionY() + 1)) {
-                        CubicRenderSections.markDirty(dispatcher, sx, sy, sz, false);
+                        CubicRenderSections.markDirty(sx, sy, sz, false);
                     }
                 }
             }
@@ -94,12 +87,11 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
         int sy = SectionPos.blockToSectionCoord(y);
         int sz = SectionPos.blockToSectionCoord(z);
         markDirty(level, sx, sy, sz);
-        SectionRenderDispatcher dispatcher = dispatcher();
-        if (dispatcher != null && CubicRenderMath.isOutsideVanillaSections(sy,
+        if (CubicRenderMath.isOutsideVanillaSections(sy,
                 level.getMinSectionY(), level.getMaxSectionY() + 1)) {
             boolean edge = CubicRenderMath.touchesSectionEdge(CubicRenderMath.localOf(x),
                     CubicRenderMath.localOf(y), CubicRenderMath.localOf(z));
-            CubicRenderSections.markDirty(dispatcher, sx, sy, sz, edge);
+            CubicRenderSections.markDirty(sx, sy, sz, edge);
         }
     }
 

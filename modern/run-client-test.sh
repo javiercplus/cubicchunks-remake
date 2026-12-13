@@ -28,7 +28,7 @@ while [ "$i" -lt 240 ]; do
 done
 
 echo ">>> launching $loader client"
-timeout 300 ./gradlew --no-daemon runClient --args="--quickPlayMultiplayer localhost:$port" > "clienttest-$loader-client.log" 2>&1
+timeout 300 ./gradlew --no-daemon runClient > "clienttest-$loader-client.log" 2>&1
 client_status=$?
 
 kill "$server_pid" 2>/dev/null

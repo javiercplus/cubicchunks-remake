@@ -1,64 +1,135 @@
 package io.github.opencubicchunks.cubicchunks.client;
 
+import java.lang.reflect.Constructor;
+import java.util.List;
+
+import io.github.opencubicchunks.cubicchunks.server.level.CubicRenderMath;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import it.unimi.dsi.fastutil.longs.LongSet;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.SectionUpdateTracker;
+import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
+import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.SectionPos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Parallel store of {@link SectionRenderDispatcher.RenderSection}s for section Y
- * outside the vanilla rotating storage range.
- *
- * <p>This is the data/lifecycle half of Layer 10b. Wiring these sections into
- * meshing also needs a {@code SectionCopy}/{@code RenderSectionRegion} that reads
- * from {@code CubicClientCubes} and a light adapter, which the vanilla pipeline
- * does not provide for out-of-range Y (see README).</p>
+ * Parallel render-section store and dirty tracker for section Y outside the
+ * vanilla rotating storage range.
  */
 public final class CubicRenderSections {
     private static final Logger LOGGER = LoggerFactory.getLogger("cubicchunks-client");
     private static final Long2ObjectOpenHashMap<SectionRenderDispatcher.RenderSection> SECTIONS =
             new Long2ObjectOpenHashMap<>();
-    private static final LongOpenHashSet DIRTY = new LongOpenHashSet();
+    private static final Long2ObjectOpenHashMap<SectionUpdateTracker.SectionDirtyState> DIRTY =
+            new Long2ObjectOpenHashMap<>();
+    private static final Constructor<SectionUpdateTracker.SectionDirtyState> DIRTY_CTOR;
     private static int nextIndex;
+
+    static {
+        Constructor<SectionUpdateTracker.SectionDirtyState> ctor = null;
+        try {
+            ctor = SectionUpdateTracker.SectionDirtyState.class
+                    .getDeclaredConstructor(boolean.class, boolean.class, long.class);
+            ctor.setAccessible(true);
+        } catch (ReflectiveOperationException e) {
+            LOGGER.error("CubicChunks could not access SectionDirtyState", e);
+        }
+        DIRTY_CTOR = ctor;
+    }
 
     private CubicRenderSections() {
     }
 
-    public static SectionRenderDispatcher.RenderSection getOrCreate(SectionRenderDispatcher dispatcher,
-                                                                   int sectionX, int sectionY, int sectionZ) {
+    public static SectionRenderDispatcher dispatcher() {
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft.levelRenderer == null ? null : minecraft.levelRenderer.sectionRenderDispatcher();
+    }
+
+    public static SectionRenderDispatcher.RenderSection getOrCreate(int sectionX, int sectionY, int sectionZ) {
         long node = SectionPos.asLong(sectionX, sectionY, sectionZ);
         SectionRenderDispatcher.RenderSection existing = SECTIONS.get(node);
         if (existing != null) {
             return existing;
         }
-        SectionRenderDispatcher.RenderSection created =
-                dispatcher.new RenderSection(nextIndex++, node);
+        SectionRenderDispatcher dispatcher = dispatcher();
+        if (dispatcher == null) {
+            return null;
+        }
+        SectionRenderDispatcher.RenderSection created = dispatcher.new RenderSection(nextIndex++, node);
         SECTIONS.put(node, created);
         return created;
     }
 
-    public static void markDirty(SectionRenderDispatcher dispatcher, int sectionX, int sectionY, int sectionZ,
-                                 boolean propagateNeighbors) {
-        getOrCreate(dispatcher, sectionX, sectionY, sectionZ);
-        DIRTY.add(SectionPos.asLong(sectionX, sectionY, sectionZ));
+    public static void markDirty(int sectionX, int sectionY, int sectionZ, boolean propagateNeighbors) {
+        long node = SectionPos.asLong(sectionX, sectionY, sectionZ);
+        getOrCreate(sectionX, sectionY, sectionZ);
+        setDirty(node);
         if (propagateNeighbors) {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dy = -1; dy <= 1; dy++) {
                     for (int dz = -1; dz <= 1; dz++) {
-                        if (dx == 0 && dy == 0 && dz == 0) {
-                            continue;
-                        }
-                        long neighbor = SectionPos.asLong(sectionX + dx, sectionY + dy, sectionZ + dz);
-                        if (SECTIONS.containsKey(neighbor)) {
-                            DIRTY.add(neighbor);
+                        if (dx != 0 || dy != 0 || dz != 0) {
+                            long neighbor = SectionPos.asLong(sectionX + dx, sectionY + dy, sectionZ + dz);
+                            if (SECTIONS.containsKey(neighbor)) {
+                                setDirty(neighbor);
+                            }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private static void setDirty(long node) {
+        SectionUpdateTracker.SectionDirtyState state = DIRTY.get(node);
+        if (state == null && DIRTY_CTOR != null) {
+            try {
+                state = DIRTY_CTOR.newInstance(true, false, node);
+                DIRTY.put(node, state);
+            } catch (ReflectiveOperationException e) {
+                LOGGER.error("CubicChunks could not create SectionDirtyState for {}", node, e);
+                return;
+            }
+        }
+        if (state != null) {
+            state.setSectionNode(node);
+            state.setDirty(true);
+        }
+    }
+
+    public static SectionUpdateTracker.SectionDirtyState getDirtyState(long node) {
+        return DIRTY.get(node);
+    }
+
+    public static boolean hasAllNeighbors(long node) {
+        return DIRTY.containsKey(node);
+    }
+
+    public static SectionRenderDispatcher.RenderSection get(long node) {
+        return SECTIONS.get(node);
+    }
+
+    public static boolean contains(long node) {
+        return SECTIONS.containsKey(node);
+    }
+
+    public static void appendVisible(Frustum frustum, List<SectionRenderDispatcher.RenderSection> visible,
+                                     SectionPos camera, int viewDistance) {
+        if (SECTIONS.isEmpty() || camera == null) {
+            return;
+        }
+        for (SectionRenderDispatcher.RenderSection section : SECTIONS.values()) {
+            long node = section.getSectionNode();
+            if (!CubicRenderMath.withinRenderDistance(camera.x(), camera.y(), camera.z(),
+                    SectionPos.x(node), SectionPos.y(node), SectionPos.z(node), viewDistance, viewDistance)) {
+                continue;
+            }
+            if (!visible.contains(section) && frustum.isVisible(section.getBoundingBox())) {
+                visible.add(section);
             }
         }
     }
@@ -91,19 +162,21 @@ public final class CubicRenderSections {
         LOGGER.info("CubicChunks cleared out-of-range render sections");
     }
 
-    public static boolean contains(long sectionNode) {
-        return SECTIONS.containsKey(sectionNode);
-    }
-
-    public static SectionRenderDispatcher.RenderSection get(long sectionNode) {
-        return SECTIONS.get(sectionNode);
-    }
-
     public static int size() {
         return SECTIONS.size();
     }
 
-    public static LongSet dirtySections() {
-        return DIRTY;
+    public static int dirtyCount() {
+        return DIRTY.size();
+    }
+
+    public static int compiledCount() {
+        int compiled = 0;
+        for (SectionRenderDispatcher.RenderSection section : SECTIONS.values()) {
+            if (section.getSectionMesh() != CompiledSectionMesh.UNCOMPILED) {
+                compiled++;
+            }
+        }
+        return compiled;
     }
 }

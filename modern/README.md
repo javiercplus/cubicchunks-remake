@@ -1069,3 +1069,43 @@ provide for out-of-range Y:
 
 Commit message used is therefore accurate ("infrastructure") rather than
 claiming rendered meshes.
+
+## Layer 10b — render wiring (implemented; live mesh frame unverified)
+
+Implemented the three pieces identified earlier:
+
+1. **Region data**: `MixinRenderSectionRegion` injects `getBlockState`,
+   `getFluidState` and `getBlockEntity` so out-of-range positions are read from
+   `CubicClientCubes` (fallback AIR/empty fluid when a neighbour has not arrived).
+   `MixinRenderRegionCache` is not needed: vanilla `SectionCopy` already tolerates
+   out-of-range section indices by falling back to a null (air) section, and the
+   region overrides bypass it.
+2. **Light**: `MixinRenderSectionRegion` adds `getBrightness(LightLayer, BlockPos)`
+   reading the cube `DataLayer`s; falls back to sky 15 / block 0 when absent, and
+   delegates to `ClientLevel` inside the vanilla range.
+3. **Dirty + discovery**: `CubicRenderSections` now stores a parallel
+   `SectionDirtyState` per node (created reflectively) and implements
+   `hasAllNeighbors=true`. `MixinSectionUpdateTracker` serves/sets those states;
+   `MixinViewArea` resolves `getRenderSection(s)` from the store;
+   `MixinSectionOcclusionGraph.addSectionsInFrustum` appends in-range/frustum-visible
+   parallel sections to `visibleSections`.
+
+Client mixins are registered as Forge `"client"` entries and as a Fabric
+`cubicchunks.client.mixins.json` with `environment: client`.
+
+### Validation status
+
+- `common` tests pass; `forge`/`fabric` **15 tests** each; all `build` green.
+- Offline `runClient`: **0** `Mixin apply failed`, hooks installed, client
+  reached Sound engine/menu, and loopback cube payloads were received.
+- A live frame proving out-of-range `RenderSection` meshes could **not** be
+  captured in this environment: the Forge **integrated dev server** crashes in
+  vanilla `LeavesBlock.randomTick` with
+  `Can not retrieve LootModifierManager until resources have loaded once`
+  before the teleport/report completes, and `--quickPlayMultiplayer` does not
+  attach to the dedicated server in this dev setup (client falls back to a new
+  integrated world).
+
+So the wiring is in place and compiles/applies, but "visually playable at any
+height" remains **unverified** until the client can be driven into a world with
+`Y=500`/`Y=-200` cubes (fix quickPlay or the integrated-server loot-manager bug).
