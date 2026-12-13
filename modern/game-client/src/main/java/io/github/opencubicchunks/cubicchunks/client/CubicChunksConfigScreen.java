@@ -13,6 +13,7 @@ public final class CubicChunksConfigScreen extends Screen {
     private final Screen parent;
     private int page;
     private EditBox verticalDistanceField;
+    private EditBox structureFrequencyField;
     private EditBox seaLevelField;
     private EditBox terrainScaleField;
 
@@ -71,11 +72,19 @@ public final class CubicChunksConfigScreen extends Screen {
             this.verticalDistanceField.setMaxLength(3);
             this.verticalDistanceField.setValue(Integer.toString(config.verticalRenderDistance()));
             this.addRenderableWidget(this.verticalDistanceField);
+            this.addRenderableWidget(CycleButton.onOffBuilder(config.generateUndergroundStructures())
+                    .create(cx - 100, top + 60, 200, 20, Component.literal("Underground structures"),
+                            (button, value) -> config.setGenerateUndergroundStructures(value)));
+            this.structureFrequencyField = new EditBox(this.font, cx - 100, top + 90, 200, 20,
+                    Component.literal("Structure frequency (0-4)"));
+            this.structureFrequencyField.setMaxLength(5);
+            this.structureFrequencyField.setValue(Double.toString(config.undergroundStructureFrequency()));
+            this.addRenderableWidget(this.structureFrequencyField);
             this.addRenderableWidget(Button.builder(Component.literal("Next: Terrain generation"),
                     button -> {
                         this.page = 1;
                         this.rebuildWidgets();
-                    }).bounds(cx - 100, top + 60, 200, 20).build());
+                    }).bounds(cx - 100, top + 120, 200, 20).build());
         } else {
             this.seaLevelField = new EditBox(this.font, cx - 100, top, 200, 20, Component.literal("Sea level"));
             this.seaLevelField.setMaxLength(6);
@@ -112,6 +121,10 @@ public final class CubicChunksConfigScreen extends Screen {
         CubicChunksConfig config = CubicChunksConfig.get();
         if (this.verticalDistanceField != null) {
             config.setVerticalRenderDistance(parseInt(this.verticalDistanceField.getValue(), config.verticalRenderDistance()));
+        }
+        if (this.structureFrequencyField != null) {
+            config.setUndergroundStructureFrequency(parseDouble(this.structureFrequencyField.getValue(),
+                    config.undergroundStructureFrequency()));
         }
         if (this.seaLevelField != null) {
             config.setSeaLevel(parseInt(this.seaLevelField.getValue(), config.seaLevel()));

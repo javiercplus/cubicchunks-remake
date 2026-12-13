@@ -85,6 +85,10 @@ public final class CubicLight {
         setBlockLight(source, wx, wy, wz, level);
         ArrayDeque<int[]> queue = new ArrayDeque<>();
         queue.add(new int[] {wx, wy, wz, level});
+        propagate(queue, source);
+    }
+
+    private static void propagate(ArrayDeque<int[]> queue, CubeSource source) {
         int iterations = 0;
         while (!queue.isEmpty() && iterations++ < MAX_ITERATIONS) {
             int[] entry = queue.poll();
@@ -106,6 +110,35 @@ public final class CubicLight {
                 setBlockLight(source, nx, ny, nz, nextLevel);
                 queue.add(new int[] {nx, ny, nz, nextLevel});
             }
+        }
+    }
+
+    /**
+     * Seeds block light from every emitter already present in a freshly generated cube and
+     * runs a single multi-source BFS (used after underground structures place torches, lava,
+     * etc.). Only this cube is touched; cross-cube spill is handled when a neighbour cube
+     * generates its own emitters.
+     */
+    public static void relightEmitters(LevelCube cube) {
+        CubeSource source = key -> key == cube.getCloPos().asLong() ? cube : null;
+        int size = LevelCube.SIZE;
+        int baseX = cube.getCloPos().getX() * size;
+        int baseY = cube.getCloPos().getY() * size;
+        int baseZ = cube.getCloPos().getZ() * size;
+        ArrayDeque<int[]> queue = new ArrayDeque<>();
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                for (int z = 0; z < size; z++) {
+                    int emit = cube.getBlockState(x, y, z).getLightEmission();
+                    if (emit > 0) {
+                        cube.setBlockLightAt(x, y, z, emit);
+                        queue.add(new int[] {baseX + x, baseY + y, baseZ + z, emit});
+                    }
+                }
+            }
+        }
+        if (!queue.isEmpty()) {
+            propagate(queue, source);
         }
     }
 

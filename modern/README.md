@@ -1417,3 +1417,51 @@ Test `CubicLightTest.sampleReturnsDarkUndergroundAndLightNearTorch`:
   (and `LevelCube.getSkyLightAt == 0`),
 - after placing a torch → `sample(BLOCK) > 0` on the torch and its neighbour, `SKY` stays 0,
 - `Y=500` → `sample(SKY) == 15` with and without a cube; below-floor with no cube → 0.
+
+## Deterministic 3D underground structures (done)
+
+`CubicUndergroundStructures` (game) generates four structure families inside
+`CubeMap.generateCube`, fully deterministically from `worldSeed`:
+
+- **Abandoned mineshafts** (Y < 32): interwoven 3–4 high corridors of oak/dark-oak
+  planks, central rails, log posts + fence arches, wall torches, cobwebs, an
+  `ABANDONED_MINESHAFT` chest, and a rare cave-spider spawner. Deep (< -256) uses
+  dark-oak planks.
+- **Dungeons / monster rooms** (Y < 40): 7×7 or 9×9 cobble/mossy (cobbled-deepslate
+  below Y=0) rooms with a zombie/skeleton/spider `spawner` and two
+  `SIMPLE_DUNGEON` chests.
+- **Amethyst geodes** (Y < 30): hollow spheres with smooth-basalt → calcite →
+  amethyst/budding-amethyst shells and inward-facing clusters.
+- **Underground lakes**: enclosed ellipsoid pockets with a stone/deepslate shell;
+  lava below Y = -32, water above.
+
+### How it stays cube-local
+
+Structures live on a grid of **structure cells** aligned to cube boundaries
+(mineshaft 3×2×3 cubes, dungeon 2×1×2, geode 4×2×4, lake 2×1×2). Each cube computes
+its cell (via `Math.floorDiv`), derives that cell's parameters from a hash of
+`(worldSeed, cell, salt)`, then writes only the blocks that fall inside itself. Because
+the geometry is cell-derived, neighbouring cubes in the same cell agree seamlessly;
+different cells are independent. Per-block variation uses a positional hash, so it is
+independent of iteration order. No global locks and no cascading cube generation.
+
+### Light and config
+
+- After placing blocks, `CubicLight.relightEmitters(cube)` runs a single multi-source
+  BFS over the cube's emitters (torches, lava), so cubes are born with their block
+  light already computed.
+- Chests and spawners are created as real block entities (`ChestBlockEntity` with a
+  loot table, `SpawnerBlockEntity` with an entity id) and serialized through the
+  existing cube payload/disk codecs.
+- New config fields `generateUndergroundStructures` (default `true`) and
+  `undergroundStructureFrequency` (default `1.0`, clamped 0–4), persisted in
+  `config/cubicchunks.json` and exposed on the config screen's first page.
+
+### Validation
+
+`CubicUndergroundStructuresTest` (game, runs under both loaders) scans a fixed-seed
+sample of `Y < -64` cubes and asserts it finds mineshafts (planks/rails/fences),
+monster rooms (`spawner`), geodes (`calcite` + `amethyst_block`) and lava lakes, then
+regenerates those same cubes with the toggle off and asserts they stay empty. The
+config toggle/frequency accessors are tested directly. Headless `runServer` generation
+of deep cubes completes with no exceptions or watchdog.

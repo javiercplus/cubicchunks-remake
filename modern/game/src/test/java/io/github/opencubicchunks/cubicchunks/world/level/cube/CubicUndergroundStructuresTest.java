@@ -1,0 +1,165 @@
+package io.github.opencubicchunks.cubicchunks.world.level.cube;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Iterator;
+import java.util.List;
+
+import io.github.opencubicchunks.cubicchunks.config.CubicChunksConfig;
+import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.IdMap;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
+import net.minecraft.world.level.chunk.Strategy;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+class CubicUndergroundStructuresTest {
+    private static final long SEED = 0xC0FFEE_1234L;
+    private static PalettedContainerFactory factory;
+
+    @BeforeAll
+    static void setup() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        SharedConstants.IS_RUNNING_IN_IDE = true;
+        factory = createFactory();
+    }
+
+    @Test
+    void undergroundStructuresAppearInDeepCubes() {
+        BlockPos mine = null;
+        BlockPos dungeon = null;
+        BlockPos geode = null;
+        BlockPos lava = null;
+        int scanned = 0;
+        outer:
+        for (int y = -3; y >= -10; y--) {
+            for (int x = -14; x <= 14; x++) {
+                for (int z = -14; z <= 14; z++) {
+                    CloPos pos = CloPos.cube(x, y, z);
+                    LevelCube cube = new LevelCube(pos, factory);
+                    int placed = CubicUndergroundStructures.generate(cube, SEED, true, 1.0D);
+                    if (placed == 0) {
+                        continue;
+                    }
+                    scanned++;
+                    boolean[] flags = scan(cube);
+                    if (mine == null && flags[0]) {
+                        mine = new BlockPos(x, y, z);
+                    }
+                    if (dungeon == null && flags[1]) {
+                        dungeon = new BlockPos(x, y, z);
+                    }
+                    if (geode == null && flags[2]) {
+                        geode = new BlockPos(x, y, z);
+                    }
+                    if (lava == null && flags[3]) {
+                        lava = new BlockPos(x, y, z);
+                    }
+                    if (mine != null && dungeon != null && geode != null && lava != null) {
+                        break outer;
+                    }
+                }
+            }
+        }
+
+        assertNotNull(mine, "expected at least one abandoned mineshaft (planks/rails/fences); scanned " + scanned);
+        assertNotNull(dungeon, "expected at least one monster room (spawner + chests); scanned " + scanned);
+        assertNotNull(geode, "expected at least one amethyst geode (calcite + amethyst); scanned " + scanned);
+        assertNotNull(lava, "expected at least one underground lava lake; scanned " + scanned);
+
+        // Disabling the toggle must produce an empty cube at the same coordinates.
+        for (BlockPos coord : new BlockPos[] {mine, dungeon, geode, lava}) {
+            LevelCube disabled = new LevelCube(CloPos.cube(coord.getX(), coord.getY(), coord.getZ()), factory);
+            int placed = CubicUndergroundStructures.generate(disabled, SEED, false, 1.0D);
+            assertTrue(placed == 0, "disabled generator must place nothing");
+            assertTrue(disabled.isEmpty(), "disabled generator must leave the cube empty");
+        }
+    }
+
+    @Test
+    void configExposesUndergroundStructureToggleAndFrequency() {
+        CubicChunksConfig config = CubicChunksConfig.defaults();
+        assertTrue(config.generateUndergroundStructures(), "default enabled");
+        config.setGenerateUndergroundStructures(false);
+        assertFalse(config.generateUndergroundStructures());
+        config.setUndergroundStructureFrequency(2.0D);
+        assertTrue(config.undergroundStructureFrequency() == 2.0D);
+        config.setUndergroundStructureFrequency(-5.0D);
+        assertTrue(config.undergroundStructureFrequency() == 0.0D);
+        config.setUndergroundStructureFrequency(99.0D);
+        assertTrue(config.undergroundStructureFrequency() == 4.0D);
+    }
+
+    /** @return flags {mineshaft, dungeon, geode, lava} */
+    private static boolean[] scan(LevelCube cube) {
+        boolean mine = false;
+        boolean dungeon = false;
+        boolean calcite = false;
+        boolean amethyst = false;
+        boolean lava = false;
+        for (int y = 0; y < LevelCube.SIZE; y++) {
+            for (int x = 0; x < LevelCube.SIZE; x++) {
+                for (int z = 0; z < LevelCube.SIZE; z++) {
+                    BlockState s = cube.getBlockState(x, y, z);
+                    Block b = s.getBlock();
+                    if (b == Blocks.RAIL || b == Blocks.OAK_FENCE
+                            || b == Blocks.OAK_PLANKS || b == Blocks.DARK_OAK_PLANKS) {
+                        mine = true;
+                    }
+                    if (b == Blocks.SPAWNER) {
+                        dungeon = true;
+                    }
+                    if (b == Blocks.CALCITE) {
+                        calcite = true;
+                    }
+                    if (b == Blocks.AMETHYST_BLOCK || b == Blocks.BUDDING_AMETHYST) {
+                        amethyst = true;
+                    }
+                    if (b == Blocks.LAVA) {
+                        lava = true;
+                    }
+                }
+            }
+        }
+        return new boolean[] {mine, dungeon, calcite && amethyst, lava};
+    }
+
+    private static PalettedContainerFactory createFactory() {
+        Strategy<BlockState> blockStrategy = Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
+        BlockState air = Blocks.AIR.defaultBlockState();
+        var blockCodec = PalettedContainer.codecRW(BlockState.CODEC, blockStrategy, air);
+
+        Holder<Biome> biome = Holder.direct(null);
+        IdMap<Holder<Biome>> biomeIds = new IdMap<>() {
+            @Override public int getId(Holder<Biome> value) {
+                return 0;
+            }
+
+            @Override public Holder<Biome> byId(int id) {
+                return biome;
+            }
+
+            @Override public int size() {
+                return 1;
+            }
+
+            @Override public Iterator<Holder<Biome>> iterator() {
+                return List.of(biome).iterator();
+            }
+        };
+        Strategy<Holder<Biome>> biomeStrategy = Strategy.createForBiomes(biomeIds);
+        return new PalettedContainerFactory(blockStrategy, air, blockCodec, biomeStrategy, biome, null);
+    }
+}

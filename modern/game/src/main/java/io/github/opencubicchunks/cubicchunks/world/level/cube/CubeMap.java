@@ -607,6 +607,9 @@ public class CubeMap {
             decorateCube(cube, RandomSource.create(cubeSeed(this.level.getSeed(), pos)));
         }
         decorateUnderground(cube, this.level.getSeed());
+        CubicChunksConfig config = CubicChunksConfig.get();
+        CubicUndergroundStructures.generate(cube, this.level.getSeed(),
+                config.generateUndergroundStructures(), config.undergroundStructureFrequency());
         cube.setStatus(CubeStatus.FULL);
         return cube;
     }
