@@ -16,9 +16,36 @@ public final class CubicChunksConfigScreen extends Screen {
     private EditBox seaLevelField;
     private EditBox terrainScaleField;
 
+    private static boolean pendingOpen;
+
+    /**
+     * Requests the screen. The actual switch happens on the next client tick.
+     *
+     * <p>Opening directly from a command dispatched by the chat screen is unsafe:
+     * the {@code ChatScreen} keeps unwinding after the command returns and its
+     * teardown calls {@code setScreen(null)} again, overwriting whatever screen we
+     * just installed. Deferring by one tick sidesteps that race.</p>
+     */
     public static void open() {
+        pendingOpen = true;
+    }
+
+    public static void tickPending() {
+        if (!pendingOpen) {
+            return;
+        }
+        pendingOpen = false;
         Minecraft minecraft = Minecraft.getInstance();
-        minecraft.setScreenAndShow(new CubicChunksConfigScreen(null));
+        if (minecraft.level == null) {
+            // Still on the title / connecting screens: nothing sensible to configure.
+            return;
+        }
+        // Use Gui.setScreen directly instead of Minecraft.setScreenAndShow: the
+        // latter forces a synchronous renderFrame(false) that must not run from
+        // inside a tick. Gui.setScreen performs the full screen swap (removed(),
+        // added(), init(), mouse grab) and the regular render loop draws it next.
+        Screen previous = minecraft.gui.screen();
+        minecraft.gui.setScreen(new CubicChunksConfigScreen(previous));
     }
 
     public CubicChunksConfigScreen(Screen parent) {
@@ -29,6 +56,8 @@ public final class CubicChunksConfigScreen extends Screen {
     @Override
     protected void init() {
         this.clearWidgets();
+        org.slf4j.LoggerFactory.getLogger("cubicchunks-client")
+                .info("CubicChunks config screen init page={} size={}x{}", this.page, this.width, this.height);
         CubicChunksConfig config = CubicChunksConfig.get();
         int cx = this.width / 2;
         int top = 40;

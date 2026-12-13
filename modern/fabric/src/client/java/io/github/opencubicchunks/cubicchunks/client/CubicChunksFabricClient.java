@@ -30,7 +30,10 @@ public class CubicChunksFabricClient implements ClientModInitializer {
                             CubicChunksConfigScreen.open();
                             return 1;
                         }))));
-        ClientTickEvents.END_CLIENT_TICK.register(client -> CubicClientSmoke.onClientTick());
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            CubicChunksConfigScreen.tickPending();
+            CubicClientSmoke.onClientTick();
+        });
         LOGGER.info("CubicChunks Fabric client initialized (cube payload receivers registered)");
     }
 }

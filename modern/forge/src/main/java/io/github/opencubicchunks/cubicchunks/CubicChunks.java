@@ -58,7 +58,10 @@ public class CubicChunks {
                         CubicChunksConfigScreen.open();
                         return 1;
                     }))));
-            TickEvent.ClientTickEvent.Post.BUS.addListener(event -> CubicClientSmoke.onClientTick());
+            TickEvent.ClientTickEvent.Post.BUS.addListener(event -> {
+                CubicChunksConfigScreen.tickPending();
+                CubicClientSmoke.onClientTick();
+            });
         }
         if (System.getenv("CUBICCHUNKS_SMOKE_TEST") != null) {
             setupSmokeTest();
