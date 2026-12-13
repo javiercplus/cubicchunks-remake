@@ -60,6 +60,26 @@ public final class CubicClientCubes {
         }
     }
 
+    /**
+     * Applies a locally predicted block write (client-side prediction and vanilla
+     * {@code ClientboundBlockUpdatePacket} application) to the cube cache, marking the
+     * affected section dirty. Returns {@code false} if the target cube is not loaded.
+     */
+    public static boolean setBlockLocal(int x, int y, int z, net.minecraft.world.level.block.state.BlockState state) {
+        int shift = CubicConstants.SIZE_BITS;
+        long key = CloPos.cube(x >> shift, y >> shift, z >> shift).asLong();
+        LevelCube cube = CUBES.get(key);
+        if (cube == null) {
+            return false;
+        }
+        cube.setBlockState(x & (LevelCube.SIZE - 1), y & (LevelCube.SIZE - 1), z & (LevelCube.SIZE - 1), state);
+        Listener current = listener;
+        if (current != null) {
+            current.blockUpdated(x, y, z);
+        }
+        return true;
+    }
+
     public static LevelCube get(long cloPos) {
         return CUBES.get(cloPos);
     }

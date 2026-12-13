@@ -52,6 +52,13 @@ public final class CubicSmoke {
         server = started;
         LOGGER.info("CUBICCHUNKS_SMOKE server started; cubic={}; level={}",
                 CubicRuntime.isCubicEnabled(), started.getWorldData().getLevelName());
+        ServerLevel overworld = started.overworld();
+        LOGGER.info("CUBICCHUNKS_BOUNDS cubic={} outside(-200)={} outside(500)={} inWorld(500)={} inWorld(-200)={}",
+                CubicRuntime.isCubicEnabled(),
+                overworld.isOutsideBuildHeight(new BlockPos(0, -200, 0)),
+                overworld.isOutsideBuildHeight(new BlockPos(0, 500, 0)),
+                overworld.isInWorldBounds(new BlockPos(0, 500, 0)),
+                overworld.isInWorldBounds(new BlockPos(0, -200, 0)));
         try {
             Class.forName("net.minecraft.server.level.ServerPlayer");
             LOGGER.info("CUBICCHUNKS_SMOKE ServerPlayer loaded (cube tracking mixin applied)");

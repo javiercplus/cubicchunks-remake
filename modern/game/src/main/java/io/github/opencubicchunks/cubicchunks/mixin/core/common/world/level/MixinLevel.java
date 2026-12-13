@@ -105,6 +105,33 @@ public abstract class MixinLevel {
         CubeMap map = this.cc_cubeMapFor(pos.getY());
         if (map != null) {
             cir.setReturnValue(map.setBlock(pos, state));
+            return;
+        }
+        LevelCube clientCube = this.cc_clientCubeFor(pos);
+        if (clientCube != null
+                && CubicClientCubes.setBlockLocal(pos.getX(), pos.getY(), pos.getZ(), state)) {
+            cir.setReturnValue(true);
+        }
+    }
+
+    /**
+     * Overrides the {@code LevelHeightAccessor} default for {@code Level} only (not for
+     * chunk/section accessors) so that block interaction and build-height guards accept
+     * arbitrary Y while the world is cubic. Vanilla {@code [minY, maxY)} is kept when
+     * cubic mode is disabled.
+     */
+    public boolean isOutsideBuildHeight(int y) {
+        Level self = (Level) (Object) this;
+        return CubicRuntime.isOutsideBuildHeight(y, self.getMinY(), self.getMaxY());
+    }
+
+    @Inject(method = "isInWorldBounds", at = @At("HEAD"), cancellable = true)
+    private void cc_isInWorldBounds(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        if (CubicRuntime.isCubicEnabled()) {
+            Level self = (Level) (Object) this;
+            boolean inBounds = CubicRuntime.isInsideWorldHorizontal(pos.getX(), pos.getZ())
+                    && !self.isOutsideBuildHeight(pos.getY());
+            cir.setReturnValue(inBounds);
         }
     }
 

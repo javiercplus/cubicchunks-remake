@@ -2,6 +2,10 @@ package io.github.opencubicchunks.cubicchunks.util;
 
 /** Runtime switch used while ServerConfig/ServerLevel integration is completed. */
 public final class CubicRuntime {
+    /** Vertical bounds used while the world operates in cubic mode. */
+    public static final int CUBIC_MIN_Y = -2_000_000;
+    public static final int CUBIC_MAX_Y = 2_000_000;
+
     private static volatile boolean cubicEnabled = readDefault();
 
     private CubicRuntime() {
@@ -21,5 +25,27 @@ public final class CubicRuntime {
 
     public static void setCubicEnabled(boolean enabled) {
         cubicEnabled = enabled;
+    }
+
+    /**
+     * Whether {@code y} lies outside the buildable range. In cubic mode only the very large
+     * cubic bounds are enforced; otherwise the vanilla {@code [minY, maxY)} range applies.
+     *
+     * <p>Pure function so it can be unit-tested without a {@code Level} instance;</p>
+     */
+    public static boolean isOutsideBuildHeight(int y, int vanillaMinY, int vanillaMaxY) {
+        return isOutsideBuildHeight(y, vanillaMinY, vanillaMaxY, cubicEnabled);
+    }
+
+    public static boolean isOutsideBuildHeight(int y, int vanillaMinY, int vanillaMaxY, boolean cubic) {
+        if (cubic) {
+            return y < CUBIC_MIN_Y || y >= CUBIC_MAX_Y;
+        }
+        return y < vanillaMinY || y >= vanillaMaxY;
+    }
+
+    /** Horizontal world limit used by {@code Level.isInWorldBoundsHorizontal} (roughly ±30M). */
+    public static boolean isInsideWorldHorizontal(int x, int z) {
+        return Math.abs(x) <= 29_999_999 && Math.abs(z) <= 29_999_999;
     }
 }

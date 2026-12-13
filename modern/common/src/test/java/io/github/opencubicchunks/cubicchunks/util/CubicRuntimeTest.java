@@ -1,0 +1,41 @@
+package io.github.opencubicchunks.cubicchunks.util;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+/** Pure-unit coverage of the cubic build-height bounds used by the Level mixins. */
+class CubicRuntimeTest {
+
+    private static final int VANILLA_MIN = -64;
+    private static final int VANILLA_MAX = 320;
+
+    @Test
+    void cubicModeAllowsExtremeY() {
+        assertFalse(CubicRuntime.isOutsideBuildHeight(-200, VANILLA_MIN, VANILLA_MAX, true));
+        assertFalse(CubicRuntime.isOutsideBuildHeight(500, VANILLA_MIN, VANILLA_MAX, true));
+        assertFalse(CubicRuntime.isOutsideBuildHeight(0, VANILLA_MIN, VANILLA_MAX, true));
+        // inclusive lower bound, exclusive upper bound of the cubic range
+        assertFalse(CubicRuntime.isOutsideBuildHeight(CubicRuntime.CUBIC_MIN_Y, VANILLA_MIN, VANILLA_MAX, true));
+        assertTrue(CubicRuntime.isOutsideBuildHeight(CubicRuntime.CUBIC_MAX_Y, VANILLA_MIN, VANILLA_MAX, true));
+        assertTrue(CubicRuntime.isOutsideBuildHeight(CubicRuntime.CUBIC_MIN_Y - 1, VANILLA_MIN, VANILLA_MAX, true));
+    }
+
+    @Test
+    void nonCubicModeKeepsVanillaRange() {
+        assertTrue(CubicRuntime.isOutsideBuildHeight(-200, VANILLA_MIN, VANILLA_MAX, false));
+        assertTrue(CubicRuntime.isOutsideBuildHeight(500, VANILLA_MIN, VANILLA_MAX, false));
+        assertFalse(CubicRuntime.isOutsideBuildHeight(-64, VANILLA_MIN, VANILLA_MAX, false));
+        assertFalse(CubicRuntime.isOutsideBuildHeight(319, VANILLA_MIN, VANILLA_MAX, false));
+        assertTrue(CubicRuntime.isOutsideBuildHeight(320, VANILLA_MIN, VANILLA_MAX, false));
+    }
+
+    @Test
+    void horizontalWorldBoundsAreLimited() {
+        assertTrue(CubicRuntime.isInsideWorldHorizontal(0, 0));
+        assertTrue(CubicRuntime.isInsideWorldHorizontal(29_999_999, -29_999_999));
+        assertFalse(CubicRuntime.isInsideWorldHorizontal(30_000_000, 0));
+        assertFalse(CubicRuntime.isInsideWorldHorizontal(0, -30_000_000));
+    }
+}
