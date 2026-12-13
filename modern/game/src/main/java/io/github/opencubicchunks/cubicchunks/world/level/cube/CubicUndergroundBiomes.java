@@ -33,8 +33,13 @@ public final class CubicUndergroundBiomes {
         DEEP_DARK,
         DRIPSTONE_CAVES,
         LUSH_CAVES,
-        SULFUR_CAVES
+        SULFUR_CAVES,
+        /** Plain stone/deepslate cavern: no invasive decoration, just vanilla-like caves. */
+        CLASSIC_CAVES
     }
+
+    /** Fraction of regions that are neutral classic caves; the rest is split evenly. */
+    private static final double CLASSIC_FRACTION = 0.42D;
 
     private CubicUndergroundBiomes() {
     }
@@ -63,6 +68,8 @@ public final class CubicUndergroundBiomes {
             case DRIPSTONE_CAVES -> dripstone(cube, worldSeed);
             case LUSH_CAVES -> lush(cube, worldSeed);
             case SULFUR_CAVES -> sulfur(cube, worldSeed);
+            // Classic caves are intentionally left undecorated (fast path, no block scan).
+            case CLASSIC_CAVES -> 0;
         };
         if (placed > 0 && (type == Type.LUSH_CAVES || type == Type.SULFUR_CAVES)) {
             // Glow berries / froglights / magma: recompute block light immediately.
@@ -71,13 +78,25 @@ public final class CubicUndergroundBiomes {
         return placed;
     }
 
-    /** Deterministic biome choice for the cube at {@code (cubeX, cubeY, cubeZ)}. */
+    /** Deterministic weighted biome choice for the cube at {@code (cubeX, cubeY, cubeZ)}. */
     public static Type biomeType(long worldSeed, int cubeX, int cubeY, int cubeZ) {
         int cellX = Math.floorDiv(cubeX, CELL_CUBES);
         int cellY = Math.floorDiv(cubeY, CELL_CUBES);
         int cellZ = Math.floorDiv(cubeZ, CELL_CUBES);
         long h = hash(worldSeed, cellX, cellY, cellZ, 0x51AB1E5L);
-        return Type.values()[Math.floorMod((int) h, Type.values().length)];
+        double u = unit(h);
+        if (u < CLASSIC_FRACTION) {
+            return Type.CLASSIC_CAVES;
+        }
+        // Remaining [CLASSIC_FRACTION, 1) is split evenly across the four special biomes.
+        double t = (u - CLASSIC_FRACTION) / (1.0D - CLASSIC_FRACTION);
+        int index = Math.min(3, (int) (t * 4.0D));
+        return switch (index) {
+            case 0 -> Type.DEEP_DARK;
+            case 1 -> Type.DRIPSTONE_CAVES;
+            case 2 -> Type.LUSH_CAVES;
+            default -> Type.SULFUR_CAVES;
+        };
     }
 
     private static void assignBiome(LevelCube cube, Holder<Biome> holder) {

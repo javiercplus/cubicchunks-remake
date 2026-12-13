@@ -38,7 +38,7 @@ class CubicUndergroundBiomesTest {
     }
 
     @Test
-    void allFourBiomesAppearBelowMinus64() {
+    void allFiveBiomesAppearBelowMinus64() {
         Map<CubicUndergroundBiomes.Type, CloPos> sample = new EnumMap<>(CubicUndergroundBiomes.Type.class);
         outer:
         for (int y = -3; y >= -40; y--) {
@@ -53,15 +53,49 @@ class CubicUndergroundBiomesTest {
             }
         }
         assertEquals(CubicUndergroundBiomes.Type.values().length, sample.size(),
-                "expected all four underground biomes in the sampled deep region");
+                "expected all five underground biomes in the sampled deep region");
 
         for (Map.Entry<CubicUndergroundBiomes.Type, CloPos> entry : sample.entrySet()) {
             LevelCube cube = new LevelCube(entry.getValue(), factory);
             buildCaveTerrain(cube);
             int placed = CubicUndergroundBiomes.decorate(cube, SEED, true, null);
-            assertTrue(placed > 0, entry.getKey() + " should decorate a cave cube");
-            assertTrue(matchesBiome(entry.getKey(), cube),
-                    entry.getKey() + " decoration is missing its signature blocks");
+            if (entry.getKey() == CubicUndergroundBiomes.Type.CLASSIC_CAVES) {
+                assertEquals(0, placed, "classic caves must not be decorated");
+                assertTrue(!hasAnyBiomeMarker(cube), "classic caves must stay clean");
+            } else {
+                assertTrue(placed > 0, entry.getKey() + " should decorate a cave cube");
+                assertTrue(matchesBiome(entry.getKey(), cube),
+                        entry.getKey() + " decoration is missing its signature blocks");
+            }
+        }
+    }
+
+    @Test
+    void biomeWeightsAreBalanced() {
+        int total = 0;
+        Map<CubicUndergroundBiomes.Type, Integer> counts = new EnumMap<>(CubicUndergroundBiomes.Type.class);
+        for (CubicUndergroundBiomes.Type type : CubicUndergroundBiomes.Type.values()) {
+            counts.put(type, 0);
+        }
+        for (int cellX = -40; cellX <= 40; cellX++) {
+            for (int cellY = -3; cellY >= -24; cellY--) {
+                for (int cellZ = -40; cellZ <= 40; cellZ++) {
+                    CubicUndergroundBiomes.Type type = CubicUndergroundBiomes.biomeType(SEED, cellX * 2, cellY * 2, cellZ * 2);
+                    counts.merge(type, 1, Integer::sum);
+                    total++;
+                }
+            }
+        }
+        double classic = counts.get(CubicUndergroundBiomes.Type.CLASSIC_CAVES) / (double) total;
+        assertTrue(classic >= 0.36D && classic <= 0.50D,
+                "classic fraction should be ~40-45%, was " + classic);
+        for (CubicUndergroundBiomes.Type type : CubicUndergroundBiomes.Type.values()) {
+            if (type == CubicUndergroundBiomes.Type.CLASSIC_CAVES) {
+                continue;
+            }
+            double fraction = counts.get(type) / (double) total;
+            assertTrue(fraction >= 0.10D && fraction <= 0.20D,
+                    type + " fraction should be ~14-15%, was " + fraction);
         }
     }
 
@@ -226,6 +260,7 @@ class CubicUndergroundBiomesTest {
             case DRIPSTONE_CAVES -> pointed && copper;
             case LUSH_CAVES -> moss && vines && blossom;
             case SULFUR_CAVES -> sulfur && deposit;
+            case CLASSIC_CAVES -> !(sculk || pointed || copper || moss || vines || blossom || sulfur || deposit);
         };
     }
 

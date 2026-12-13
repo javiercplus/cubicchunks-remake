@@ -637,6 +637,7 @@ public class CubeMap {
         holders[CubicUndergroundBiomes.Type.DRIPSTONE_CAVES.ordinal()] = registry.get(Biomes.DRIPSTONE_CAVES).orElse(null);
         holders[CubicUndergroundBiomes.Type.LUSH_CAVES.ordinal()] = registry.get(Biomes.LUSH_CAVES).orElse(null);
         holders[CubicUndergroundBiomes.Type.SULFUR_CAVES.ordinal()] = registry.get(Biomes.SULFUR_CAVES).orElse(null);
+        holders[CubicUndergroundBiomes.Type.CLASSIC_CAVES.ordinal()] = registry.get(Biomes.PLAINS).orElse(null);
         return holders;
     }
 
