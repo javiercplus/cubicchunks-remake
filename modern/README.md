@@ -1027,3 +1027,45 @@ sections dirty (`ClientLevel.setSectionDirtyWithNeighbors`).
 
 - The workspace is **not a git repository** (`fatal: not a git repository`), so
   commit/push could not be performed.
+
+## Layer 10b — out-of-range render sections (infrastructure only)
+
+Inspected 26.3's actual pipeline (`javap`): `ViewArea` wraps a
+`RotatingSectionStorage` bounded by `[minY,maxY]`; `LevelExtractor` only emits
+`SectionUpdateRenderState` for sections in `LevelRenderer.visibleSections()`
+whose `SectionUpdateTracker.getDirtyState(node)` is non-null; `compileSections`
+resolves the mesh via `ViewArea.getRenderSection(node)`; regions come from
+`RenderRegionCache.createRegion` → `SectionCopy(LevelChunk, sectionY)`; lighting
+comes from the `ClientLevel` `LevelLightEngine`.
+
+Implemented and tested:
+
+- `CubicRenderMath` (common): `isOutsideVanillaSections`,
+  `withinRenderDistance`, `touchesSectionEdge`, `sectionOf/localOf`.
+  Tests: `CubicRenderMathTest` (4 tests) — includes `sectionY=31` (Y=500) and
+  `sectionY=-13` (Y=-200).
+- `CubicRenderSections` (game-client): parallel
+  `Long2ObjectOpenHashMap<RenderSection>` keyed by `SectionPos.asLong`,
+  `getOrCreate` using `dispatcher.new RenderSection(index, node)`, `markDirty`
+  (with neighbor propagation), `unloadCube` (calls `reset()`), `clearAll`.
+- `CubicClientHooks` marks out-of-range sections dirty and unloads on cube drop;
+  clears the store on level change. Verified via offline `runClient`: **0**
+  `Mixin apply failed`, hooks installed, sound engine started.
+
+Why full meshing is not wired yet (not speculative): making those sections
+actually render requires three additional pieces the vanilla pipeline does not
+provide for out-of-range Y:
+
+1. `SectionCopy` / `RenderRegionCache` override that builds section copies from
+   `CubicClientCubes` `LevelCube` sections (vanilla only accepts a
+   `LevelChunk + sectionY`).
+2. A light adapter so `RenderSectionRegion.getLightEngine()` returns cube
+   `DataLayer` values instead of the vanilla `LevelLightEngine` (otherwise the
+   mesh is black).
+3. Parallel `SectionUpdateTracker` dirty states (`getDirtyState`,
+   `setDirty`, `hasAllNeighbors`) because its `RotatingSectionStorage` rejects
+   out-of-range Y, plus `ViewArea.getRenderSection` and
+   `SectionOcclusionGraph.addSectionsInFrustum` hooks to inject the sections.
+
+Commit message used is therefore accurate ("infrastructure") rather than
+claiming rendered meshes.
