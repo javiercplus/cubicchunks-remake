@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
@@ -32,6 +33,7 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -74,11 +76,11 @@ public class CubeMap {
     private final Long2ObjectLinkedOpenHashMap<CubeHolder> updatingCubeMap = new Long2ObjectLinkedOpenHashMap<>();
     private final Long2ObjectLinkedOpenHashMap<CubeHolder> visibleCubeMap = new Long2ObjectLinkedOpenHashMap<>();
     private final Long2ObjectLinkedOpenHashMap<CubeHolder> pendingCubeUnloads = new Long2ObjectLinkedOpenHashMap<>();
-    private final Map<Long, LevelCube> loadedCubes = new HashMap<>();
+    private final Map<Long, LevelCube> loadedCubes = new ConcurrentHashMap<>();
     /** Cubes a player is watching that are neither in memory nor on disk yet. */
     private final LongOpenHashSet pendingGeneration = new LongOpenHashSet();
     /** Cubes currently being generated off-thread, keyed by {@code CloPos.asLong()}. */
-    private final Map<Long, CompletableFuture<LevelCube>> inFlight = new HashMap<>();
+    private final Map<Long, CompletableFuture<LevelCube>> inFlight = new ConcurrentHashMap<>();
     private final ExecutorService generatorPool;
     private final CubeRegionStorage storage;
     private final CubeWriteQueue writeQueue;
@@ -270,9 +272,9 @@ public class CubeMap {
     private static final int FAST_VERTICAL_DISTANCE = 4;
     private static final double FAST_VERTICAL_THRESHOLD = 0.35D;
     /** Per-player cubes waiting to be streamed, drained at a fixed per-tick budget. */
-    private final Map<UUID, LongOpenHashSet> streamQueue = new HashMap<>();
+    private final Map<UUID, LongOpenHashSet> streamQueue = new ConcurrentHashMap<>();
     /** Per-player subscribed cubes (with load/unload hysteresis). */
-    private final Map<UUID, LongOpenHashSet> subscribedCubes = new HashMap<>();
+    private final Map<UUID, LongOpenHashSet> subscribedCubes = new ConcurrentHashMap<>();
     /** Block deltas produced this tick, flushed once per position at tick end. */
     private final Map<BlockPos, BlockState> pendingBlockUpdates = new java.util.LinkedHashMap<>();
 
@@ -286,7 +288,7 @@ public class CubeMap {
     }
 
     /** Whether {@code player} is currently subscribed to {@code pos} (with hysteresis). */
-    private boolean isSubscribed(ServerPlayer player, CloPos pos) {
+    public boolean isSubscribed(ServerPlayer player, CloPos pos) {
         if (player == null) {
             return false;
         }
@@ -1068,23 +1070,43 @@ public class CubeMap {
     }
 
     /**
-     * Correctly-guarded floor safety net. It only does anything (at DEBUG level) when the
-     * cube directly below the player is neither subscribed nor loaded; a cube that is
+     * Correctly-guarded floor safety net. It checks both the player's current cube (if
+     * outside {@code [minY, maxY)}) and the cube directly below the player, and only does
+     * anything (at DEBUG level) when either is neither subscribed nor loaded; a cube that is
      * already sent at e.g. {@code Y=-1149} never triggers a forced resend.
      */
-    private void rescueFloorIfNeeded(ServerPlayer player) {
-        CloPos below = this.cloPosForBlock(player.blockPosition().below());
-        boolean subscribed = this.isSubscribed(player, below);
-        boolean loaded = this.loadedCubes.containsKey(below.asLong());
+    public void rescueFloorIfNeeded(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
+        BlockPos playerPos = player.blockPosition();
+        int minY = this.level.getMinY();
+        int maxY = this.level.getMaxY();
+        if (playerPos.getY() < minY || playerPos.getY() >= maxY) {
+            this.rescueCubeIfNeeded(player, this.cloPosForBlock(playerPos));
+        }
+        BlockPos belowPos = playerPos.below();
+        if (belowPos.getY() < minY || belowPos.getY() >= maxY) {
+            this.rescueCubeIfNeeded(player, this.cloPosForBlock(belowPos));
+        }
+    }
+
+    private void rescueCubeIfNeeded(ServerPlayer player, CloPos cubePos) {
+        long key = cubePos.asLong();
+        boolean subscribed = this.isSubscribed(player, cubePos);
+        boolean loaded = this.loadedCubes.containsKey(key);
         if (!shouldRescueFloor(subscribed, loaded)) {
             return;
         }
         LOGGER.debug("CubicChunks: floor cube {} below {} not streamed yet; queuing rescue",
-                below, player.getName().getString());
+                cubePos, player.getName().getString());
+        if (!subscribed) {
+            this.subscribedCubes.computeIfAbsent(player.getUUID(), uuid -> new LongOpenHashSet()).add(key);
+        }
         if (loaded) {
-            this.enqueueSend(player, below);
+            this.enqueueSend(player, cubePos);
         } else {
-            this.pendingGeneration.add(below.asLong());
+            this.pendingGeneration.add(key);
         }
     }
 
@@ -1197,7 +1219,7 @@ public class CubeMap {
     }
 
     /** Sends the coalesced block deltas (one packet per position + observer) at tick end. */
-    private void flushBlockUpdates() {
+    public void flushBlockUpdates() {
         if (this.pendingBlockUpdates.isEmpty()) {
             return;
         }
@@ -1221,8 +1243,9 @@ public class CubeMap {
     private void broadcastBlockUpdate(BlockPos pos, BlockState state) {
         CloPos cloPos = this.cloPosForBlock(pos);
         List<ServerPlayer> observers = this.getPlayers(cloPos);
+        boolean vanillaYRange = pos.getY() >= -2048 && pos.getY() < 2048;
         for (ServerPlayer player : observers) {
-            CubicNetworking.sendBlockUpdate(player, pos, state);
+            this.sendBlockUpdateToPlayer(player, pos, state, vanillaYRange);
         }
         double radiusSq = 96.0D * 96.0D;
         for (ServerPlayer player : this.level.players()) {
@@ -1233,8 +1256,15 @@ public class CubeMap {
             double dy = player.getY() - (pos.getY() + 0.5D);
             double dz = player.getZ() - (pos.getZ() + 0.5D);
             if (dx * dx + dy * dy + dz * dz <= radiusSq) {
-                CubicNetworking.sendBlockUpdate(player, pos, state);
+                this.sendBlockUpdateToPlayer(player, pos, state, vanillaYRange);
             }
+        }
+    }
+
+    private void sendBlockUpdateToPlayer(ServerPlayer player, BlockPos pos, BlockState state, boolean vanillaYRange) {
+        CubicNetworking.sendBlockUpdate(player, pos, state);
+        if (vanillaYRange && player.connection != null) {
+            player.connection.send(new ClientboundBlockUpdatePacket(pos, state));
         }
     }
 

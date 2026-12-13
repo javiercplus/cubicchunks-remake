@@ -1339,9 +1339,9 @@ vertical cap, difference semantics, and proximity/look ordering.
   whenever the cube below the player is already subscribed **and** loaded, so a
   cube sent at `Y=-1149` never triggers a forced resend. The only remaining path
   logs at `DEBUG` and runs when the floor cube genuinely is not streamed yet.
-  (Note: the literal `standing on air - force-sending blocks below` string is not
-  present in this codebase or the built jars — it comes from an external/stale
-  jar — but the correct guard is now in place.)
+  (The `standing on air - force-sending blocks below` line is **vanilla**:
+  `ServerGamePacketListenerImpl.forceSendPlayerSupportBlocks`, throttled to every
+  200 ticks. It is now cancelled for cubic Y and replaced by `rescueFloorIfNeeded`.)
 - **Batched block deltas**: `CubeMap.setBlock` buffers `BlockPos → BlockState` in
   `pendingBlockUpdates`; `flushBlockUpdates()` (end of `CubeMap.tick`) coalesces to
   one `CubeBlockUpdatePayload` per position and observer, instead of sending
@@ -1353,3 +1353,40 @@ vertical cap, difference semantics, and proximity/look ordering.
 - New tests: `CubeTrackingViewTest.hysteresisKeepsBorderCubesSubscribedAcrossBackAndForth`
   (no drops/re-sends across a border round-trip) and `CubeStreamingTest`
   (`shouldRescueFloor` false for a loaded+tracked `Y=-1149` cube).
+
+## Root-cause fix: mesh upload, prediction reconciliation, vanilla rescue cancel
+
+The remaining bug (server breaks instantly but the client still draws the block until
+standing on the hole) had two real causes:
+
+1. **Custom-delta rebuilds never reached the GPU.** `RenderSection.compileSync` only
+   builds/stages the mesh; MC 26.3 uploads section buffers in
+   `SectionRenderDispatcher.uploadTerrainBuffersToGpu()` during the normal frame. A
+   rebuild triggered by `CubeBlockUpdatePayload` / prediction outside the frame updated
+   the CPU mesh but the old mesh kept rendering. `CubicRenderSections.forceRebuild` now:
+   - compiles only out-of-range sections (`CubicRenderMath.isOutsideVanillaSections`),
+   - clears their dirty state and appends them to `LevelRenderer.visibleSections()`,
+   - calls `dispatcher.uploadTerrainBuffersToGpu()` under `dispatcher.lock()` when
+     `RenderSystem.isOnRenderThread()`, then `sectionOcclusionGraph().invalidate()`.
+2. **Prediction reconciliation was skipped.** `CubicClientCubes.applyBlockUpdate` now
+   notifies `serverBlockUpdated(pos, state)`, and `CubicClientHooks` applies it through
+   `ClientLevel.setServerVerifiedBlockState(pos, state, 19)` (vanilla consumes the local
+   prediction or sets the state), then forces the section rebuild.
+
+Additional hardening in this slice:
+- `CubeBlockUpdatePayload` writes `x/y/z` as varints and `Block.getId`/`stateById`, so any
+  Y (including `< -2048`) round-trips (test covers `-1148` and `-3000`).
+- Forge payload handlers use `addMain`; Fabric API handlers + `CubicClientHooks` marshal
+  every callback to the render thread, so mesh/GL work is always thread-correct.
+- `broadcastBlockUpdate` also sends a vanilla `ClientboundBlockUpdatePacket` when the Y is
+  encodable (`[-2048, 2048)`), as a prediction-reconciliation belt-and-suspenders.
+- `CubeMap.loadedCubes`/`inFlight`/`streamQueue`/`subscribedCubes` and
+  `CubicRenderSections` maps are `ConcurrentHashMap` (lock-free reads).
+- `MixinServerGamePacketListenerImpl` flushes block deltas at `RETURN` of
+  `handlePlayerAction`/`handleUseItemOn` (before the prediction ack) and cancels
+  vanilla's `forceSendPlayerSupportBlocks` for cubic Y.
+
+New test `CubicClientCubesTest.outOfRangeBlockBreakUpdatesCubePredictionAndCodecWithoutFullResend`
+encodes/decodes the delta at `Y=-1148` and `Y=-3000`, applies `setBlockLocal`/`applyBlockUpdate`
+and asserts the cube reaches `AIR`, the codec round-trips, and both the render hook and
+`serverBlockUpdated` fire without a full-cube resend.

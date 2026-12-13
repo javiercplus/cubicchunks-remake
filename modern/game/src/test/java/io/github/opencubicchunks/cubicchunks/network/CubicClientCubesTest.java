@@ -11,10 +11,13 @@ import java.util.List;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicRenderMath;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
+import io.netty.buffer.Unpooled;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.IdMap;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
@@ -108,6 +111,65 @@ class CubicClientCubesTest {
         CubicClientCubes.drop(new DropCubePayload(pos.asLong()));
         assertNull(CubicClientCubes.get(pos.asLong()));
         assertEquals(0, CubicClientCubes.size());
+    }
+
+    @Test
+    void outOfRangeBlockBreakUpdatesCubePredictionAndCodecWithoutFullResend() {
+        for (int testY : new int[] {-1148, -3000}) {
+            BlockPos targetPos = new BlockPos(16, testY, 16);
+            CubeBlockUpdatePayload sent = new CubeBlockUpdatePayload(targetPos, Blocks.AIR.defaultBlockState());
+            RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+            CubeBlockUpdatePayload.STREAM_CODEC.encode(buffer, sent);
+            CubeBlockUpdatePayload decoded = CubeBlockUpdatePayload.STREAM_CODEC.decode(buffer);
+            assertEquals(targetPos, decoded.pos(), "codec must preserve arbitrary Y=" + testY);
+            assertEquals(Blocks.AIR.defaultBlockState(), decoded.state());
+        }
+
+        int y = -1148;
+        BlockPos breakPos = new BlockPos(16, y, 16);
+        CloPos cubePos = CloPos.cube(breakPos.getX() >> 5, breakPos.getY() >> 5, breakPos.getZ() >> 5);
+        LevelCube cube = new LevelCube(cubePos, factory);
+        cube.setBlockState(16, y & 31, 16, Blocks.DEEPSLATE.defaultBlockState());
+        CubicClientCubes.accept(new CubePayload(cube));
+
+        List<int[]> renderUpdates = new ArrayList<>();
+        List<BlockPos> serverVerifiedUpdates = new ArrayList<>();
+        List<BlockState> serverVerifiedStates = new ArrayList<>();
+        CubicClientCubes.setListener(new CubicClientCubes.Listener() {
+            @Override public void cubeReceived(LevelCube received) {
+            }
+
+            @Override public void cubeDropped(long cloPos) {
+            }
+
+            @Override public void blockUpdated(int x, int by, int z) {
+                renderUpdates.add(new int[] {x, by, z});
+            }
+
+            @Override public void serverBlockUpdated(BlockPos pos, BlockState state) {
+                serverVerifiedUpdates.add(pos.immutable());
+                serverVerifiedStates.add(state);
+            }
+        });
+
+        BlockState air = Blocks.AIR.defaultBlockState();
+        assertTrue(CubicClientCubes.setBlockLocal(16, y, 16, air));
+        assertEquals(air, cube.getBlockState(16, y & 31, 16));
+        assertEquals(1, renderUpdates.size());
+        assertEquals(0, serverVerifiedUpdates.size());
+
+        // Server delta confirms the already-predicted AIR state; both prediction verification
+        // and section rebuild hooks must fire without requiring a full CubePayload resend.
+        CubicClientCubes.applyBlockUpdate(new CubeBlockUpdatePayload(breakPos, air));
+        assertEquals(air, cube.getBlockState(16, y & 31, 16));
+        assertEquals(1, serverVerifiedUpdates.size());
+        assertEquals(breakPos, serverVerifiedUpdates.get(0));
+        assertEquals(air, serverVerifiedStates.get(0));
+        assertEquals(2, renderUpdates.size());
+        assertEquals(16, renderUpdates.get(1)[0]);
+        assertEquals(y, renderUpdates.get(1)[1]);
+        assertEquals(16, renderUpdates.get(1)[2]);
+        assertTrue(CubicRenderMath.isOutsideVanillaSections(CubicRenderMath.sectionOf(y), -4, 20));
     }
 
     private static PalettedContainerFactory createFactory() {

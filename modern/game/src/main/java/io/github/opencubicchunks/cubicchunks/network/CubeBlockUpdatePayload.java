@@ -15,12 +15,14 @@ public record CubeBlockUpdatePayload(BlockPos pos, BlockState state) implements 
 
     public static final StreamCodec<RegistryFriendlyByteBuf, CubeBlockUpdatePayload> STREAM_CODEC = StreamCodec.of(
             (RegistryFriendlyByteBuf buf, CubeBlockUpdatePayload payload) -> {
-                buf.writeBlockPos(payload.pos);
-                buf.writeVarInt(Block.BLOCK_STATE_REGISTRY.getId(payload.state));
+                buf.writeVarInt(payload.pos.getX());
+                buf.writeVarInt(payload.pos.getY());
+                buf.writeVarInt(payload.pos.getZ());
+                buf.writeVarInt(Block.getId(payload.state));
             },
             (RegistryFriendlyByteBuf buf) -> {
-                BlockPos pos = buf.readBlockPos();
-                BlockState state = Block.BLOCK_STATE_REGISTRY.byId(buf.readVarInt());
+                BlockPos pos = new BlockPos(buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
+                BlockState state = Block.stateById(buf.readVarInt());
                 return new CubeBlockUpdatePayload(pos, state);
             });
 

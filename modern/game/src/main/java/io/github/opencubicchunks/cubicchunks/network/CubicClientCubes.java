@@ -18,6 +18,9 @@ public final class CubicClientCubes {
         void cubeDropped(long cloPos);
 
         void blockUpdated(int x, int y, int z);
+
+        default void serverBlockUpdated(BlockPos pos, BlockState state) {
+        }
     }
 
     private static final Map<Long, LevelCube> CUBES = new ConcurrentHashMap<>();
@@ -63,6 +66,7 @@ public final class CubicClientCubes {
             }
             Listener current = listener;
             if (current != null) {
+                current.serverBlockUpdated(pos, payload.state());
                 current.blockUpdated(pos.getX(), pos.getY(), pos.getZ());
             }
         }

@@ -2,11 +2,15 @@ package io.github.opencubicchunks.cubicchunks.client;
 
 import java.lang.reflect.Constructor;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicRenderMath;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -25,12 +29,10 @@ import org.slf4j.LoggerFactory;
  */
 public final class CubicRenderSections {
     private static final Logger LOGGER = LoggerFactory.getLogger("cubicchunks-client");
-    private static final Long2ObjectOpenHashMap<SectionRenderDispatcher.RenderSection> SECTIONS =
-            new Long2ObjectOpenHashMap<>();
-    private static final Long2ObjectOpenHashMap<SectionUpdateTracker.SectionDirtyState> DIRTY =
-            new Long2ObjectOpenHashMap<>();
+    private static final Map<Long, SectionRenderDispatcher.RenderSection> SECTIONS = new ConcurrentHashMap<>();
+    private static final Map<Long, SectionUpdateTracker.SectionDirtyState> DIRTY = new ConcurrentHashMap<>();
     private static final Constructor<SectionUpdateTracker.SectionDirtyState> DIRTY_CTOR;
-    private static int nextIndex;
+    private static final AtomicInteger NEXT_INDEX = new AtomicInteger();
 
     static {
         Constructor<SectionUpdateTracker.SectionDirtyState> ctor = null;
@@ -49,7 +51,16 @@ public final class CubicRenderSections {
 
     public static SectionRenderDispatcher dispatcher() {
         Minecraft minecraft = Minecraft.getInstance();
-        return minecraft.levelRenderer == null ? null : minecraft.levelRenderer.sectionRenderDispatcher();
+        return minecraft == null || minecraft.levelRenderer == null
+                ? null : minecraft.levelRenderer.sectionRenderDispatcher();
+    }
+
+    public static void invalidateOcclusion() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft != null && minecraft.levelRenderer != null
+                && minecraft.levelRenderer.sectionOcclusionGraph() != null) {
+            minecraft.levelRenderer.sectionOcclusionGraph().invalidate();
+        }
     }
 
     public static SectionRenderDispatcher.RenderSection getOrCreate(int sectionX, int sectionY, int sectionZ) {
@@ -64,12 +75,16 @@ public final class CubicRenderSections {
         }
         int capacity = 600;
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.levelRenderer != null && minecraft.levelRenderer.viewArea() != null) {
+        if (minecraft != null && minecraft.levelRenderer != null && minecraft.levelRenderer.viewArea() != null) {
             capacity = Math.max(1, minecraft.levelRenderer.viewArea().sectionCount());
         }
-        int index = nextIndex++ % capacity;
+        int index = Math.floorMod(NEXT_INDEX.getAndIncrement(), capacity);
         SectionRenderDispatcher.RenderSection created = dispatcher.new RenderSection(index, node);
-        SECTIONS.put(node, created);
+        SectionRenderDispatcher.RenderSection previous = SECTIONS.putIfAbsent(node, created);
+        if (previous != null) {
+            created.reset();
+            return previous;
+        }
         return created;
     }
 
@@ -78,12 +93,17 @@ public final class CubicRenderSections {
         getOrCreate(sectionX, sectionY, sectionZ);
         setDirty(node);
         if (propagateNeighbors) {
+            Minecraft minecraft = Minecraft.getInstance();
+            ClientLevel level = minecraft == null ? null : minecraft.level;
+            int minSectionY = level == null ? 0 : level.getMinSectionY();
+            int maxSectionY = level == null ? 0 : level.getMaxSectionY() + 1;
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dy = -1; dy <= 1; dy++) {
                     for (int dz = -1; dz <= 1; dz++) {
                         if (dx != 0 || dy != 0 || dz != 0) {
-                            long neighbor = SectionPos.asLong(sectionX + dx, sectionY + dy, sectionZ + dz);
-                            if (SECTIONS.containsKey(neighbor)) {
+                            int ny = sectionY + dy;
+                            if (level == null || CubicRenderMath.isOutsideVanillaSections(ny, minSectionY, maxSectionY)) {
+                                long neighbor = SectionPos.asLong(sectionX + dx, ny, sectionZ + dz);
                                 setDirty(neighbor);
                             }
                         }
@@ -97,8 +117,9 @@ public final class CubicRenderSections {
         SectionUpdateTracker.SectionDirtyState state = DIRTY.get(node);
         if (state == null && DIRTY_CTOR != null) {
             try {
-                state = DIRTY_CTOR.newInstance(true, false, node);
-                DIRTY.put(node, state);
+                SectionUpdateTracker.SectionDirtyState created = DIRTY_CTOR.newInstance(true, false, node);
+                SectionUpdateTracker.SectionDirtyState previous = DIRTY.putIfAbsent(node, created);
+                state = previous != null ? previous : created;
             } catch (ReflectiveOperationException e) {
                 LOGGER.error("CubicChunks could not create SectionDirtyState for {}", node, e);
                 return;
@@ -118,27 +139,33 @@ public final class CubicRenderSections {
 
     /**
      * Rebuilds the affected out-of-range section(s) immediately (synchronously, on the
-     * client thread) instead of waiting for the next visibility/occlusion pass. This is
-     * what makes a broken/placed block outside {@code [-64, 320)} update its mesh on the
-     * same frame even though the section is not part of the vanilla rotating storage.
-     *
-     * <p>The section's own {@code RenderSection} plus any neighbour the block touches
-     * (local coord {@code 0}/{@code 15}) is recompiled. Only sections already tracked in
-     * {@link #SECTIONS} are touched; untracked neighbours will be built when they first
-     * become visible.</p>
+     * client thread) and flushes staged vertex/index buffers to the GPU instead of waiting
+     * for the next visibility/occlusion pass. This makes a broken/placed block outside
+     * {@code [-64, 320)} update its mesh on the same frame even though the section is not
+     * part of the vanilla rotating storage.
      */
     public static void forceRebuild(ClientLevel level, int blockX, int blockY, int blockZ) {
         if (level == null) {
             return;
         }
-        if (dispatcher() == null) {
+        SectionRenderDispatcher dispatcher = dispatcher();
+        if (dispatcher == null) {
             return;
         }
+        int minSectionY = level.getMinSectionY();
+        int maxSectionY = level.getMaxSectionY() + 1;
         int[][] coords = CubicRenderMath.affectedSectionCoords(blockX, blockY, blockZ);
         RenderRegionCache cache = null;
+        boolean compiled = false;
+        Minecraft minecraft = Minecraft.getInstance();
+        ObjectArrayList<SectionRenderDispatcher.RenderSection> visible =
+                (minecraft != null && minecraft.levelRenderer != null)
+                        ? minecraft.levelRenderer.visibleSections() : null;
         for (int[] coord : coords) {
-            long node = SectionPos.asLong(coord[0], coord[1], coord[2]);
-            SectionRenderDispatcher.RenderSection section = SECTIONS.get(node);
+            if (!CubicRenderMath.isOutsideVanillaSections(coord[1], minSectionY, maxSectionY)) {
+                continue;
+            }
+            SectionRenderDispatcher.RenderSection section = getOrCreate(coord[0], coord[1], coord[2]);
             if (section == null) {
                 continue;
             }
@@ -146,13 +173,31 @@ public final class CubicRenderSections {
                 // Fresh cache per update so a change is never meshed from a stale copy.
                 cache = new RenderRegionCache();
             }
+            long node = SectionPos.asLong(coord[0], coord[1], coord[2]);
             try {
                 RenderSectionRegion region = cache.createRegion(level, node);
                 section.compileSync(region);
+                SectionUpdateTracker.SectionDirtyState dirtyState = DIRTY.get(node);
+                if (dirtyState != null) {
+                    dirtyState.setNotDirty();
+                }
+                if (visible != null && !visible.contains(section)) {
+                    visible.add(section);
+                }
                 forcedRebuilds++;
+                compiled = true;
             } catch (RuntimeException e) {
                 LOGGER.debug("CubicChunks could not force-rebuild section {}", node, e);
             }
+        }
+        if (compiled && RenderSystem.isOnRenderThread()) {
+            dispatcher.lock();
+            try {
+                dispatcher.uploadTerrainBuffersToGpu();
+            } finally {
+                dispatcher.unlock();
+            }
+            invalidateOcclusion();
         }
     }
 
@@ -213,7 +258,7 @@ public final class CubicRenderSections {
         }
         SECTIONS.clear();
         DIRTY.clear();
-        nextIndex = 0;
+        NEXT_INDEX.set(0);
         LOGGER.info("CubicChunks cleared out-of-range render sections");
     }
 

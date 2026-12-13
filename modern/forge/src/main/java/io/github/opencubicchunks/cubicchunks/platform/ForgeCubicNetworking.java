@@ -27,15 +27,15 @@ public final class ForgeCubicNetworking implements CubicNetworking.INetworking {
                 .payloadChannel()
                 .play()
                 .clientbound()
-                .add(CubePayload.TYPE, CubePayload.STREAM_CODEC, (payload, context) -> {
+                .addMain(CubePayload.TYPE, CubePayload.STREAM_CODEC, (payload, context) -> {
                     CubicClientCubes.accept(payload);
                     context.setPacketHandled(true);
                 })
-                .add(DropCubePayload.TYPE, DropCubePayload.STREAM_CODEC, (payload, context) -> {
+                .addMain(DropCubePayload.TYPE, DropCubePayload.STREAM_CODEC, (payload, context) -> {
                     CubicClientCubes.drop(payload);
                     context.setPacketHandled(true);
                 })
-                .add(CubeBlockUpdatePayload.TYPE, CubeBlockUpdatePayload.STREAM_CODEC, (payload, context) -> {
+                .addMain(CubeBlockUpdatePayload.TYPE, CubeBlockUpdatePayload.STREAM_CODEC, (payload, context) -> {
                     CubicClientCubes.applyBlockUpdate(payload);
                     context.setPacketHandled(true);
                 })

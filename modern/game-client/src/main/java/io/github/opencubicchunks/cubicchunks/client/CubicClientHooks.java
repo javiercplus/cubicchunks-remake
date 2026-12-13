@@ -6,7 +6,9 @@ import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -58,7 +60,11 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
     }
 
     private static ClientLevel currentLevel() {
-        ClientLevel level = Minecraft.getInstance().level;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) {
+            return null;
+        }
+        ClientLevel level = minecraft.level;
         if (level != lastLevel) {
             if (!SODIUM) {
                 CubicRenderSections.clearAll();
@@ -70,6 +76,14 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
 
     @Override
     public void cubeReceived(LevelCube cube) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) {
+            return;
+        }
+        if (Thread.currentThread() != minecraft.getRunningThread()) {
+            minecraft.execute(() -> this.cubeReceived(cube));
+            return;
+        }
         ClientLevel level = currentLevel();
         if (level == null) {
             return;
@@ -91,12 +105,23 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
                 }
             }
         }
+        if (!SODIUM) {
+            CubicRenderSections.invalidateOcclusion();
+        }
         LOGGER.debug("CubicChunks client received cube {} (sections y={}, outOfRange={})",
                 pos, sectionY, outOfRange);
     }
 
     @Override
     public void cubeDropped(long cloPos) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) {
+            return;
+        }
+        if (Thread.currentThread() != minecraft.getRunningThread()) {
+            minecraft.execute(() -> this.cubeDropped(cloPos));
+            return;
+        }
         ClientLevel level = currentLevel();
         CloPos pos = CloPos.fromLong(cloPos);
         if (!SODIUM) {
@@ -110,7 +135,31 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
     }
 
     @Override
+    public void serverBlockUpdated(BlockPos pos, BlockState state) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) {
+            return;
+        }
+        if (Thread.currentThread() != minecraft.getRunningThread()) {
+            minecraft.execute(() -> this.serverBlockUpdated(pos, state));
+            return;
+        }
+        ClientLevel level = currentLevel();
+        if (level != null) {
+            level.setServerVerifiedBlockState(pos, state, 19);
+        }
+    }
+
+    @Override
     public void blockUpdated(int x, int y, int z) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) {
+            return;
+        }
+        if (Thread.currentThread() != minecraft.getRunningThread()) {
+            minecraft.execute(() -> this.blockUpdated(x, y, z));
+            return;
+        }
         ClientLevel level = currentLevel();
         if (level == null) {
             return;
@@ -127,9 +176,7 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
             // Compile the affected section(s) now, instead of waiting for the next
             // visibility/occlusion pass (which only re-triggers when the player moves).
             // compileSync must run on the client/render thread.
-            if (Thread.currentThread() == Minecraft.getInstance().getRunningThread()) {
-                CubicRenderSections.forceRebuild(level, x, y, z);
-            }
+            CubicRenderSections.forceRebuild(level, x, y, z);
         }
     }
 
