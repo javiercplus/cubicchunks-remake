@@ -594,6 +594,11 @@ public class CubeMap {
                                     : (worldY < 0 ? deepslate : defaultBlock);
                         } else {
                             state = column.getBlock(worldY);
+                            if (state == null) {
+                                // MC 26.4 encodes the default solid block as a null entry
+                                // (NoiseColumn.SOLID == null); resolve it to a real state.
+                                state = worldY < 0 ? deepslate : defaultBlock;
+                            }
                         }
                         if (!state.isAir() && state.getFluidState().isEmpty()) {
                             int depth = surfaceY - worldY;
@@ -896,7 +901,8 @@ public class CubeMap {
     private static int findSurface(NoiseColumn column, int minY, int maxY) {
         for (int y = maxY - 1; y >= minY; y--) {
             BlockState state = column.getBlock(y);
-            if (!state.isAir() && state.getFluidState().isEmpty()) {
+            // A null entry denotes the default solid block in MC 26.4 (NoiseColumn.SOLID).
+            if (state == null || (!state.isAir() && state.getFluidState().isEmpty())) {
                 return y;
             }
         }
