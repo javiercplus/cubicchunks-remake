@@ -18,6 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      # Build modules one at a time so we don't fire three simultaneous bursts
+      # of Maven Central downloads (which triggers HTTP 429 rate limiting).
+      max-parallel: 1
       matrix:
         # Each module is its own Gradle build (its own wrapper), and forge/fabric
         # pull in the shared sources from ../common, ../game and ../game-client.
