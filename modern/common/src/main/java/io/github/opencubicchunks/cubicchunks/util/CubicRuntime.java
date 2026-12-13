@@ -3,8 +3,15 @@ package io.github.opencubicchunks.cubicchunks.util;
 /** Runtime switch used while ServerConfig/ServerLevel integration is completed. */
 public final class CubicRuntime {
     /** Vertical bounds used while the world operates in cubic mode. */
-    public static final int CUBIC_MIN_Y = -2_000_000;
-    public static final int CUBIC_MAX_Y = 2_000_000;
+    public static final int CUBIC_MIN_Y = -30_000_000;
+    public static final int CUBIC_MAX_Y = 30_000_000;
+
+    /**
+     * Grey zone below {@link #CUBIC_MIN_Y} in which entities are still not killed, so that
+     * landing in the very deepest generated terrain never counts as "fell out of the world".
+     * Void damage only begins strictly below {@code CUBIC_MIN_Y - VOID_MARGIN}.
+     */
+    public static final int VOID_MARGIN = 64;
 
     private static volatile boolean cubicEnabled = readDefault();
 
@@ -63,8 +70,11 @@ public final class CubicRuntime {
         return y >= CUBIC_MIN_Y && y < CUBIC_MAX_Y;
     }
 
-    /** Whether the lethal "below world" (void) logic should be suppressed for this entity Y. */
+    /**
+     * Whether the lethal "below world" (void) logic should be suppressed for this entity Y.
+     * In cubic mode void damage only applies strictly below {@code CUBIC_MIN_Y - VOID_MARGIN}.
+     */
     public static boolean suppressBelowWorld(double y) {
-        return cubicEnabled && isWithinCubicBounds(y);
+        return cubicEnabled && y >= (double) CUBIC_MIN_Y - VOID_MARGIN;
     }
 }

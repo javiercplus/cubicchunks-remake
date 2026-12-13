@@ -111,6 +111,24 @@ class CubicUndergroundStructuresTest {
     }
 
     @Test
+    void undergroundStructuresNeverTouchSurface() {
+        // Cubes at/above Y=0 must be left completely untouched so surface trees are
+        // never overwritten or cut apart by the underground structure pass.
+        for (int y = 0; y <= 4; y++) {
+            for (int x = -4; x <= 4; x++) {
+                for (int z = -4; z <= 4; z++) {
+                    LevelCube cube = new LevelCube(CloPos.cube(x, y, z), factory);
+                    int placed = CubicUndergroundStructures.generate(cube, SEED, true, 4.0D);
+                    assertTrue(placed == 0,
+                            "surface cube " + x + "," + y + "," + z + " must not be modified");
+                    assertTrue(cube.isEmpty(),
+                            "surface cube " + x + "," + y + "," + z + " must stay empty");
+                }
+            }
+        }
+    }
+
+    @Test
     void configExposesUndergroundStructureToggleAndFrequency() {
         CubicChunksConfig config = CubicChunksConfig.defaults();
         assertTrue(config.generateUndergroundStructures(), "default enabled");

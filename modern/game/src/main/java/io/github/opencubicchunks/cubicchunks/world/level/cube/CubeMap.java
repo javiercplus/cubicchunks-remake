@@ -447,7 +447,17 @@ public class CubeMap {
             return;
         }
         RandomSource random = RandomSource.create(this.level.getSeed() ^ this.level.getGameTime());
+        int minY = this.level.getMinY();
+        int maxY = this.level.getMaxY();
         for (LevelCube cube : this.loadedCubes.values()) {
+            int baseY = cube.getCloPos().getY() * LevelCube.SIZE;
+            // Vanilla ServerLevel.tickChunk already random-ticks every section inside
+            // [minY, maxY). Ticking those cubes here as well doubles the random-tick rate
+            // on the surface (e.g. leaves decay and drop saplings/sticks on their own), so
+            // skip any cube that lies entirely within the vanilla range.
+            if (baseY >= minY && baseY + LevelCube.SIZE <= maxY) {
+                continue;
+            }
             if (this.playerTickets.getSimulationLevel(cube.getCloPos()) <= 31) {
                 this.randomTickCube(cube, random);
             }

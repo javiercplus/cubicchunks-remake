@@ -61,10 +61,30 @@ class CubicRuntimeTest {
             assertTrue(CubicRuntime.suppressBelowWorld(-300));
             assertTrue(CubicRuntime.suppressBelowWorld(-500));
             assertTrue(CubicRuntime.isWithinCubicBounds(CubicRuntime.CUBIC_MIN_Y));
-            assertFalse(CubicRuntime.suppressBelowWorld(CubicRuntime.CUBIC_MIN_Y - 1));
+            // The void only bites strictly below CUBIC_MIN_Y - VOID_MARGIN.
+            assertTrue(CubicRuntime.suppressBelowWorld(CubicRuntime.CUBIC_MIN_Y - CubicRuntime.VOID_MARGIN));
+            assertFalse(CubicRuntime.suppressBelowWorld(CubicRuntime.CUBIC_MIN_Y - CubicRuntime.VOID_MARGIN - 1));
 
             CubicRuntime.setCubicEnabled(false);
             assertFalse(CubicRuntime.suppressBelowWorld(-300));
+        } finally {
+            CubicRuntime.setCubicEnabled(previous);
+        }
+    }
+
+    @Test
+    void deepPlayersDoNotFallOutOfTheWorldDownToMinusThirtyMillion() {
+        boolean previous = CubicRuntime.isCubicEnabled();
+        try {
+            CubicRuntime.setCubicEnabled(true);
+            // Well past the old -2,000,000 limit, but still safely generated terrain.
+            assertTrue(CubicRuntime.suppressBelowWorld(-20_000_011));
+            assertTrue(CubicRuntime.suppressBelowWorld(-20_000_050));
+            assertTrue(CubicRuntime.suppressBelowWorld(-29_999_000));
+            assertTrue(CubicRuntime.suppressBelowWorld(CubicRuntime.CUBIC_MIN_Y));
+            // Sanity: the vertical range is the full +/-30,000,000.
+            assertTrue(CubicRuntime.CUBIC_MIN_Y == -30_000_000);
+            assertTrue(CubicRuntime.CUBIC_MAX_Y == 30_000_000);
         } finally {
             CubicRuntime.setCubicEnabled(previous);
         }

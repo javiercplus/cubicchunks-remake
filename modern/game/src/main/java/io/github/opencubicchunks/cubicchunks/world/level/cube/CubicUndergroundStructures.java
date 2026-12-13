@@ -78,8 +78,10 @@ public final class CubicUndergroundStructures {
             return 0;
         }
         int originY = cube.getCloPos().getY() * LevelCube.SIZE;
-        if (originY >= 40) {
-            return 0; // everything here lives underground
+        if (originY + LevelCube.SIZE > 0) {
+            // Only ever build in cubes strictly below Y=0. Surface cubes are left to the
+            // vanilla/3D-vegetation passes so trees are never overwritten or cut apart.
+            return 0;
         }
         double freq = Math.max(0.0D, Math.min(4.0D, frequency));
         int placed = 0;
