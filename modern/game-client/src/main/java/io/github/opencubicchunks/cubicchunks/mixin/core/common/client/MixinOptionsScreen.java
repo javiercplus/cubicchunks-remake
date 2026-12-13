@@ -58,7 +58,7 @@ public abstract class MixinOptionsScreen extends Screen {
         });
         this.cc$grid = found[0];
 
-        this.cc$configButton = Button.builder(Component.literal("CubicChunks..."),
+        this.cc$configButton = Button.builder(Component.literal("CubicChunks Re:Make..."),
                         b -> Minecraft.getInstance().setScreenAndShow(new CubicChunksConfigScreen(this)))
                 .build();
 

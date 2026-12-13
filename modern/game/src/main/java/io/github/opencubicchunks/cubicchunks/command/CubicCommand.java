@@ -28,7 +28,7 @@ public final class CubicCommand {
     private static int status(CommandSourceStack source) {
         CubicChunksConfig config = CubicChunksConfig.get();
         int cubes = loadedCubes(source);
-        source.sendSuccess(() -> Component.literal("CubicChunks: enabled=" + CubicRuntime.isCubicEnabled()
+        source.sendSuccess(() -> Component.literal("CubicChunks Re:Make: enabled=" + CubicRuntime.isCubicEnabled()
                 + " source=" + config.source()
                 + " verticalRenderDistance=" + config.verticalRenderDistance()
                 + " loadedCubes=" + cubes
@@ -39,14 +39,14 @@ public final class CubicCommand {
     private static int reload(CommandSourceStack source) {
         CubicChunksConfig config = CubicChunksConfig.load(CubicPlatform.configDir());
         config.apply();
-        source.sendSuccess(() -> Component.literal("CubicChunks config reloaded: enabled="
+        source.sendSuccess(() -> Component.literal("CubicChunks Re:Make config reloaded: enabled="
                 + config.effectiveEnabled() + " source=" + config.source()), false);
         return 1;
     }
 
     private static int config(CommandSourceStack source) {
         CubicChunksConfig config = CubicChunksConfig.get();
-        source.sendSuccess(() -> Component.literal("CubicChunks config: " + config.file()
+        source.sendSuccess(() -> Component.literal("CubicChunks Re:Make config: " + config.file()
                 + " (edit in-game via the Forge Mods config button)"), false);
         return 1;
     }

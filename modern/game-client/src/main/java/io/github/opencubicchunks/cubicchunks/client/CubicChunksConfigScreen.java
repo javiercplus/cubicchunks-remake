@@ -49,7 +49,7 @@ public final class CubicChunksConfigScreen extends Screen {
     }
 
     public CubicChunksConfigScreen(Screen parent) {
-        super(Minecraft.getInstance(), Minecraft.getInstance().font, Component.literal("CubicChunks"));
+        super(Minecraft.getInstance(), Minecraft.getInstance().font, Component.literal("CubicChunks Re:Make"));
         this.parent = parent;
     }
 
