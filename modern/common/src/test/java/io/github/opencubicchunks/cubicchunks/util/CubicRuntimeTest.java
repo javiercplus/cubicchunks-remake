@@ -73,6 +73,25 @@ class CubicRuntimeTest {
     }
 
     @Test
+    void vanillaBlockPosPackingLimitIsTwelveBits() {
+        assertTrue(CubicRuntime.fitsVanillaBlockPosPacking(-2048));
+        assertTrue(CubicRuntime.fitsVanillaBlockPosPacking(2047));
+        assertFalse(CubicRuntime.fitsVanillaBlockPosPacking(-2049));
+        assertFalse(CubicRuntime.fitsVanillaBlockPosPacking(2048));
+    }
+
+    @Test
+    void spawnValidationAllowsExtremeCubicY() {
+        // handleUseItemOn / isInWorldBounds route through isOutsideBuildHeight with cubic mode.
+        assertFalse(CubicRuntime.isOutsideBuildHeight(-19_999_984, VANILLA_MIN, VANILLA_MAX, true),
+                "spawn/item use must be allowed at Y=-19,999,984");
+        assertFalse(CubicRuntime.isOutsideBuildHeight(19_999_984, VANILLA_MIN, VANILLA_MAX, true),
+                "spawn/item use must be allowed at Y=+19,999,984");
+        assertTrue(CubicRuntime.isOutsideBuildHeight(-31_000_000, VANILLA_MIN, VANILLA_MAX, true),
+                "beyond the cubic range is still out of bounds");
+    }
+
+    @Test
     void deepPlayersDoNotFallOutOfTheWorldDownToMinusThirtyMillion() {
         boolean previous = CubicRuntime.isCubicEnabled();
         try {

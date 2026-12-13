@@ -180,6 +180,24 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
         }
     }
 
+    @Override
+    public void blockDestruction(int breakerId, BlockPos pos, int progress) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) {
+            return;
+        }
+        if (Thread.currentThread() != minecraft.getRunningThread()) {
+            minecraft.execute(() -> this.blockDestruction(breakerId, pos, progress));
+            return;
+        }
+        ClientLevel level = currentLevel();
+        if (level != null) {
+            // Feed the full-precision position straight into the vanilla destroying-blocks map;
+            // LevelExtractor renders the crack overlay from it without a height filter.
+            level.destroyBlockProgress(breakerId, pos, progress);
+        }
+    }
+
     private static void markDirty(ClientLevel level, int sx, int sy, int sz) {
         dirtyRequests++;
         // Out-of-range sections are not in the vanilla RotatingSectionStorage

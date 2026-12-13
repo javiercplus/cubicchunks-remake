@@ -21,6 +21,9 @@ public final class CubicClientCubes {
 
         default void serverBlockUpdated(BlockPos pos, BlockState state) {
         }
+
+        default void blockDestruction(int breakerId, BlockPos pos, int progress) {
+        }
     }
 
     private static final Map<Long, LevelCube> CUBES = new ConcurrentHashMap<>();
@@ -69,6 +72,13 @@ public final class CubicClientCubes {
                 current.serverBlockUpdated(pos, payload.state());
                 current.blockUpdated(pos.getX(), pos.getY(), pos.getZ());
             }
+        }
+    }
+
+    public static void applyBlockDestruction(CubeBlockDestructionPayload payload) {
+        Listener current = listener;
+        if (current != null) {
+            current.blockDestruction(payload.breakerId(), payload.pos(), payload.progress());
         }
     }
 

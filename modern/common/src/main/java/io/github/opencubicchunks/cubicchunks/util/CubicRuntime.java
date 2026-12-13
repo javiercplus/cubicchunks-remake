@@ -65,6 +65,15 @@ public final class CubicRuntime {
         return cubic && minY <= -60 && y >= minY && y <= minY + 4;
     }
 
+    /**
+     * Whether a block Y fits the 12-bit packing used by {@code FriendlyByteBuf.writeBlockPos}
+     * ({@code BlockPos.asLong}), i.e. {@code [-2048, 2047]}. Beyond that vanilla packets truncate
+     * or corrupt the Y coordinate, so cubic networking must use a varint payload instead.
+     */
+    public static boolean fitsVanillaBlockPosPacking(int y) {
+        return y >= -2048 && y <= 2047;
+    }
+
     /** True when {@code y} is inside the cubic vertical bounds (so void damage is suppressed). */
     public static boolean isWithinCubicBounds(double y) {
         return y >= CUBIC_MIN_Y && y < CUBIC_MAX_Y;

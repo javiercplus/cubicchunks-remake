@@ -1,6 +1,7 @@
 package io.github.opencubicchunks.cubicchunks.platform;
 
 import io.github.opencubicchunks.cubicchunks.network.CubeBlockUpdatePayload;
+import io.github.opencubicchunks.cubicchunks.network.CubeBlockDestructionPayload;
 import io.github.opencubicchunks.cubicchunks.network.CubePayload;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
 import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
@@ -39,6 +40,10 @@ public final class ForgeCubicNetworking implements CubicNetworking.INetworking {
                     CubicClientCubes.applyBlockUpdate(payload);
                     context.setPacketHandled(true);
                 })
+                .addMain(CubeBlockDestructionPayload.TYPE, CubeBlockDestructionPayload.STREAM_CODEC, (payload, context) -> {
+                    CubicClientCubes.applyBlockDestruction(payload);
+                    context.setPacketHandled(true);
+                })
                 .build();
     }
 
@@ -60,6 +65,14 @@ public final class ForgeCubicNetworking implements CubicNetworking.INetworking {
     public void sendBlockUpdate(ServerPlayer player, BlockPos pos, BlockState state) {
         if (channel != null) {
             channel.send(new CubeBlockUpdatePayload(pos, state), PacketDistributor.PLAYER.with(player));
+        }
+    }
+
+    @Override
+    public void sendBlockDestruction(ServerPlayer player, int breakerId, BlockPos pos, int progress) {
+        if (channel != null) {
+            channel.send(new CubeBlockDestructionPayload(breakerId, pos.getX(), pos.getY(), pos.getZ(), progress),
+                    PacketDistributor.PLAYER.with(player));
         }
     }
 }

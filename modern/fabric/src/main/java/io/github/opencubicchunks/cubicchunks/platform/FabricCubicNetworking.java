@@ -1,6 +1,7 @@
 package io.github.opencubicchunks.cubicchunks.platform;
 
 import io.github.opencubicchunks.cubicchunks.network.CubeBlockUpdatePayload;
+import io.github.opencubicchunks.cubicchunks.network.CubeBlockDestructionPayload;
 import io.github.opencubicchunks.cubicchunks.network.CubePayload;
 import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
 import io.github.opencubicchunks.cubicchunks.network.DropCubePayload;
@@ -19,6 +20,7 @@ public final class FabricCubicNetworking implements CubicNetworking.INetworking 
         PayloadTypeRegistry.clientboundPlay().register(CubePayload.TYPE, CubePayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(DropCubePayload.TYPE, DropCubePayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(CubeBlockUpdatePayload.TYPE, CubeBlockUpdatePayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(CubeBlockDestructionPayload.TYPE, CubeBlockDestructionPayload.STREAM_CODEC);
     }
 
     @Override
@@ -34,5 +36,10 @@ public final class FabricCubicNetworking implements CubicNetworking.INetworking 
     @Override
     public void sendBlockUpdate(ServerPlayer player, BlockPos pos, BlockState state) {
         ServerPlayNetworking.send(player, new CubeBlockUpdatePayload(pos, state));
+    }
+
+    @Override
+    public void sendBlockDestruction(ServerPlayer player, int breakerId, BlockPos pos, int progress) {
+        ServerPlayNetworking.send(player, new CubeBlockDestructionPayload(breakerId, pos.getX(), pos.getY(), pos.getZ(), progress));
     }
 }
