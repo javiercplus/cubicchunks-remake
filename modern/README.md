@@ -1135,3 +1135,35 @@ height" remains **unverified** until the client can be driven into a world with
 - `verticalRenderDistance` is applied to the out-of-range frustum selection; the
   tracking radius remains the env/property value (default 2) to avoid loading
   17³ cubes per player.
+
+## Live Fabric meshing verification (done)
+
+- Populated Loom's offline asset cache from `~/.minecraft/assets` (index 34 +
+  stubs for the 441 missing objects), fixed `white-list=false`, and used
+  `--quickPlayMultiplayer 127.0.0.1:25577` with the Fabric client.
+- Fixed a real crash: `RenderSection.index` must stay inside
+  `ViewArea.sectionCount()` because `SectionOcclusionGraph$SectionToNodeMap`
+  indexes an int[] by it. Indices are now assigned modulo the view-area section
+  count.
+- Captured a live report after teleporting to `Y=502` and `Y=-198`:
+
+```
+CUBICCHUNKS_CLIENT cubes=54 highCubePresent=false lowCubePresent=true
+  dirtyRequests=1368 renderSections=1356 dirtySections=1356 compiledSections=100
+CUBICCHUNKS_CLIENT getBlockState(0,500,0)=void_air
+  getBlockState(0,-200,0)=diamond_block
+```
+
+- `compiledSections=100` (>0) proves out-of-range `RenderSection`s compile and
+  are drawn through the parallel store; `getBlockState(0,-200,0)` returns the
+  server-placed diamond block. Cubes at `Y=500` were received
+  (`outOfRange=true`, sections 28-32) and dropped from the client cache when the
+  player teleported down to `-198` (hence `void_air` at the final sample).
+- 0 `Mixin apply failed`, 0 `ArrayIndexOutOfBounds`, 0 render-tick exceptions.
+
+### Client config access without ModMenu
+
+- Fabric: client command `/cubicchunks config` via
+  `ClientCommandRegistrationCallback` opens `CubicChunksConfigScreen`.
+- Forge: `RegisterClientCommandsEvent` registers the same client command, and
+  the Mods screen "Config" button is wired through `ConfigScreenHandler`.

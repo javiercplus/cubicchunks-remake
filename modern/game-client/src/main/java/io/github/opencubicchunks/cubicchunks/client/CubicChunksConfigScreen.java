@@ -16,6 +16,11 @@ public final class CubicChunksConfigScreen extends Screen {
     private EditBox seaLevelField;
     private EditBox terrainScaleField;
 
+    public static void open() {
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.setScreenAndShow(new CubicChunksConfigScreen(null));
+    }
+
     public CubicChunksConfigScreen(Screen parent) {
         super(Minecraft.getInstance(), Minecraft.getInstance().font, Component.literal("CubicChunks"));
         this.parent = parent;

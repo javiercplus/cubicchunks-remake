@@ -59,7 +59,13 @@ public final class CubicRenderSections {
         if (dispatcher == null) {
             return null;
         }
-        SectionRenderDispatcher.RenderSection created = dispatcher.new RenderSection(nextIndex++, node);
+        int capacity = 600;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.levelRenderer != null && minecraft.levelRenderer.viewArea() != null) {
+            capacity = Math.max(1, minecraft.levelRenderer.viewArea().sectionCount());
+        }
+        int index = nextIndex++ % capacity;
+        SectionRenderDispatcher.RenderSection created = dispatcher.new RenderSection(index, node);
         SECTIONS.put(node, created);
         return created;
     }

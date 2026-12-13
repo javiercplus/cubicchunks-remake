@@ -5,6 +5,8 @@ import io.github.opencubicchunks.cubicchunks.network.CubePayload;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
 import io.github.opencubicchunks.cubicchunks.network.DropCubePayload;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import org.slf4j.Logger;
@@ -22,6 +24,12 @@ public class CubicChunksFabricClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(CubeBlockUpdatePayload.TYPE,
                 (payload, context) -> CubicClientCubes.applyBlockUpdate(payload));
         CubicClientHooks.install();
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) ->
+                dispatcher.register(ClientCommands.literal("cubicchunks")
+                        .then(ClientCommands.literal("config").executes(context -> {
+                            CubicChunksConfigScreen.open();
+                            return 1;
+                        }))));
         ClientTickEvents.END_CLIENT_TICK.register(client -> CubicClientSmoke.onClientTick());
         LOGGER.info("CubicChunks Fabric client initialized (cube payload receivers registered)");
     }

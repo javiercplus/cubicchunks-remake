@@ -18,7 +18,10 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.commands.Commands;
 import net.minecraftforge.client.ConfigScreenHandler;
+import net.minecraftforge.client.event.RegisterClientCommandsEvent;
 import net.minecraftforge.fml.loading.FMLEnvironment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,6 +53,11 @@ public class CubicChunks {
             context.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
                     () -> new ConfigScreenHandler.ConfigScreenFactory(
                             (minecraft, parent) -> new CubicChunksConfigScreen(parent)));
+            RegisterClientCommandsEvent.BUS.addListener(event -> event.getDispatcher().register(
+                    Commands.literal("cubicchunks").then(Commands.literal("config").executes(command -> {
+                        CubicChunksConfigScreen.open();
+                        return 1;
+                    }))));
             TickEvent.ClientTickEvent.Post.BUS.addListener(event -> CubicClientSmoke.onClientTick());
         }
         if (System.getenv("CUBICCHUNKS_SMOKE_TEST") != null) {
