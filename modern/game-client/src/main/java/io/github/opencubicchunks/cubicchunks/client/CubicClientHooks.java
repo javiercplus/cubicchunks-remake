@@ -43,7 +43,14 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
 
     public static void install() {
         CubicClientCubes.setListener(INSTANCE);
-        LOGGER.info("CubicChunks client hooks installed (sodium={})", SODIUM);
+        if (SODIUM) {
+            LOGGER.warn("CubicChunks: Sodium detected. Sodium does not mesh sections outside "
+                    + "[-64, 320), so cubic terrain beyond that range will be invisible. "
+                    + "Remove Sodium (and Sodium-based mods like Iris) to use the vanilla renderer, "
+                    + "which CubicChunks renders beyond the usual height range.");
+        } else {
+            LOGGER.info("CubicChunks client hooks installed (vanilla renderer; out-of-range cube meshing enabled)");
+        }
     }
 
     public static int dirtyRequests() {
