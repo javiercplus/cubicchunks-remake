@@ -44,6 +44,8 @@ import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -154,6 +156,9 @@ public class CubeMap {
         this.processGenerationQueue();
         this.tickRandomBlocks();
         this.unloadDistantCubes();
+        if (this.level.getGameTime() % 20L == 0L) {
+            this.despawnDistantMobs();
+        }
         var iterator = this.pendingCubeUnloads.long2ObjectEntrySet().fastIterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
@@ -740,6 +745,44 @@ public class CubeMap {
         }
         LOGGER.info("CUBICCHUNKS_SMOKE generated {} spawn cubes around {} in level {}",
                 generated, center, this.level.dimension().identifier());
+    }
+
+    /**
+     * Despawns non-persistent mobs that live outside the vanilla range and are farther than 80
+     * blocks (3D) from every player, or whose cube is no longer loaded. Prevents infinite
+     * vertical caves from accumulating entities and spiking CPU/RAM.
+     */
+    private void despawnDistantMobs() {
+        int minY = this.level.getMinY();
+        int maxY = this.level.getMaxY();
+        List<ServerPlayer> players = this.level.players();
+        for (Entity entity : this.level.getAllEntities()) {
+            if (!(entity instanceof Mob mob)) {
+                continue;
+            }
+            if (mob.getY() >= minY && mob.getY() < maxY) {
+                continue; // inside the vanilla range: normal despawn rules apply
+            }
+            if (mob.hasCustomName() || mob.isPersistenceRequired() || mob.isPassenger()) {
+                continue;
+            }
+            boolean keep = false;
+            CloPos clo = this.cloPosForBlock(mob.blockPosition());
+            if (this.loadedCubes.containsKey(clo.asLong())) {
+                for (ServerPlayer player : players) {
+                    double dx = player.getX() - mob.getX();
+                    double dy = player.getY() - mob.getY();
+                    double dz = player.getZ() - mob.getZ();
+                    if (dx * dx + dy * dy + dz * dz <= 80.0D * 80.0D) {
+                        keep = true;
+                        break;
+                    }
+                }
+            }
+            if (!keep) {
+                mob.discard();
+            }
+        }
     }
 
     public int loadedCubeCount() {

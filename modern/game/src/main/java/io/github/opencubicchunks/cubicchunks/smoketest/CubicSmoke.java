@@ -72,6 +72,12 @@ public final class CubicSmoke {
         } catch (Throwable t) {
             LOGGER.error("CUBICCHUNKS_SMOKE ServerPlayer mixin failed to apply", t);
         }
+        try {
+            Class.forName("net.minecraft.world.level.BlockCollisions");
+            LOGGER.info("CUBICCHUNKS_SMOKE BlockCollisions loaded (cube collision mixin applied)");
+        } catch (Throwable t) {
+            LOGGER.error("CUBICCHUNKS_SMOKE BlockCollisions mixin failed to apply", t);
+        }
     }
 
     public static void onTick(MinecraftServer ticking) {
