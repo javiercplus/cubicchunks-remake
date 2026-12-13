@@ -19,6 +19,22 @@ public final class CubicChunksConfigScreen extends Screen {
 
     private static boolean pendingOpen;
 
+    private static final java.util.List<Double> ORE_DENSITY_STEPS = java.util.List.of(
+            0.0D, 0.25D, 0.5D, 0.75D, 1.0D, 1.25D, 1.5D, 2.0D, 3.0D, 4.0D, 5.0D);
+
+    private static double nearestOreDensityStep(double value) {
+        double best = ORE_DENSITY_STEPS.get(0);
+        double bestDiff = Double.MAX_VALUE;
+        for (double step : ORE_DENSITY_STEPS) {
+            double diff = Math.abs(step - value);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = step;
+            }
+        }
+        return best;
+    }
+
     /**
      * Requests the screen. The actual switch happens on the next client tick.
      *
@@ -64,30 +80,43 @@ public final class CubicChunksConfigScreen extends Screen {
         int top = 40;
 
         if (this.page == 0) {
+            int row = top;
             this.addRenderableWidget(CycleButton.onOffBuilder(config.enabled())
-                    .create(cx - 100, top, 200, 20, Component.literal("Cubic generation"),
+                    .create(cx - 100, row, 200, 20, Component.literal("Cubic generation"),
                             (button, value) -> config.setEnabled(value)));
-            this.verticalDistanceField = new EditBox(this.font, cx - 100, top + 30, 200, 20,
+            row += 28;
+            this.verticalDistanceField = new EditBox(this.font, cx - 100, row, 200, 20,
                     Component.literal("Vertical render distance (cubes)"));
             this.verticalDistanceField.setMaxLength(3);
             this.verticalDistanceField.setValue(Integer.toString(config.verticalRenderDistance()));
             this.addRenderableWidget(this.verticalDistanceField);
+            row += 28;
             this.addRenderableWidget(CycleButton.onOffBuilder(config.generateUndergroundStructures())
-                    .create(cx - 100, top + 60, 200, 20, Component.literal("Underground structures"),
+                    .create(cx - 100, row, 200, 20, Component.literal("Underground structures"),
                             (button, value) -> config.setGenerateUndergroundStructures(value)));
-            this.structureFrequencyField = new EditBox(this.font, cx - 100, top + 90, 200, 20,
+            row += 28;
+            this.structureFrequencyField = new EditBox(this.font, cx - 100, row, 200, 20,
                     Component.literal("Structure frequency (0-4)"));
             this.structureFrequencyField.setMaxLength(5);
             this.structureFrequencyField.setValue(Double.toString(config.undergroundStructureFrequency()));
             this.addRenderableWidget(this.structureFrequencyField);
+            row += 28;
             this.addRenderableWidget(CycleButton.onOffBuilder(config.generateUndergroundBiomes())
-                    .create(cx - 100, top + 120, 200, 20, Component.literal("Underground 3D biomes"),
+                    .create(cx - 100, row, 200, 20, Component.literal("Underground 3D biomes"),
                             (button, value) -> config.setGenerateUndergroundBiomes(value)));
+            row += 28;
+            this.addRenderableWidget(CycleButton.<Double>builder(
+                            value -> Component.literal(String.format(java.util.Locale.ROOT, "%.2fx", value)),
+                            nearestOreDensityStep(config.undergroundOreDensity()))
+                    .withValues(ORE_DENSITY_STEPS)
+                    .create(cx - 100, row, 200, 20, Component.literal("Underground Ore Density"),
+                            (button, value) -> config.setUndergroundOreDensity(value)));
+            row += 28;
             this.addRenderableWidget(Button.builder(Component.literal("Next: Terrain generation"),
                     button -> {
                         this.page = 1;
                         this.rebuildWidgets();
-                    }).bounds(cx - 100, top + 150, 200, 20).build());
+                    }).bounds(cx - 100, row, 200, 20).build());
         } else {
             this.seaLevelField = new EditBox(this.font, cx - 100, top, 200, 20, Component.literal("Sea level"));
             this.seaLevelField.setMaxLength(6);

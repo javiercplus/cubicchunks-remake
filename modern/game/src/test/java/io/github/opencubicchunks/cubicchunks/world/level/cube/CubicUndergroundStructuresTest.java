@@ -165,6 +165,16 @@ class CubicUndergroundStructuresTest {
         assertTrue(config.undergroundStructureFrequency() == 0.0D);
         config.setUndergroundStructureFrequency(99.0D);
         assertTrue(config.undergroundStructureFrequency() == 4.0D);
+        assertTrue(config.generateUndergroundBiomes(), "biomes default enabled");
+        config.setGenerateUndergroundBiomes(false);
+        assertFalse(config.generateUndergroundBiomes());
+        assertTrue(config.undergroundOreDensity() == 1.0D, "ore density default 1.0");
+        config.setUndergroundOreDensity(5.0D);
+        assertTrue(config.undergroundOreDensity() == 5.0D);
+        config.setUndergroundOreDensity(-2.0D);
+        assertTrue(config.undergroundOreDensity() == 0.0D);
+        config.setUndergroundOreDensity(99.0D);
+        assertTrue(config.undergroundOreDensity() == 5.0D);
     }
 
     /** @return flags {mineshaft, dungeon, geode, lava, ancientCity, stronghold, ruinedPortal, trial} */

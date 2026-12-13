@@ -618,8 +618,8 @@ public class CubeMap {
         if (CubicChunksConfig.get().enable3DVegetation()) {
             decorateCube(cube, RandomSource.create(cubeSeed(this.level.getSeed(), pos)));
         }
-        decorateUnderground(cube, this.level.getSeed(), minY);
         CubicChunksConfig config = CubicChunksConfig.get();
+        decorateUnderground(cube, this.level.getSeed(), minY, config.undergroundOreDensity());
         CubicUndergroundBiomes.decorate(cube, this.level.getSeed(), config.generateUndergroundBiomes(),
                 this.undergroundBiomeHolders());
         CubicUndergroundStructures.generate(cube, this.level.getSeed(),
@@ -641,7 +641,7 @@ public class CubeMap {
     }
 
     /** Replaces some solid deep/underground blocks with 3D geological pockets and ore veins. */
-    private static void decorateUnderground(LevelCube cube, long seed, int minY) {
+    private static void decorateUnderground(LevelCube cube, long seed, int minY, double oreDensity) {
         int size = LevelCube.SIZE;
         CloPos cpos = cube.getCloPos();
         int originX = cpos.getX() * size;
@@ -660,7 +660,7 @@ public class CubeMap {
                     if (!(base.is(Blocks.DEEPSLATE) || base.is(Blocks.STONE))) {
                         continue;
                     }
-                    BlockState replaced = pickUnderground(worldY, originX + x, originZ + z, seed);
+                    BlockState replaced = pickUnderground(worldY, originX + x, originZ + z, seed, oreDensity);
                     if (replaced != null) {
                         cube.setBlockState(x, y, z, replaced);
                     }
@@ -671,6 +671,15 @@ public class CubeMap {
 
     /** Deterministic underground material for a solid block at the given world position. */
     public static BlockState pickUnderground(int worldY, int worldX, int worldZ, long seed) {
+        return pickUnderground(worldY, worldX, worldZ, seed, 1.0D);
+    }
+
+    /**
+     * As {@link #pickUnderground(int, int, int, long)} but scaling ore-vein attempts by
+     * {@code oreDensity} (0 = none, 1 = default, up to 5). Only the veins are scaled; the
+     * geological pockets are unaffected.
+     */
+    public static BlockState pickUnderground(int worldY, int worldX, int worldZ, long seed, double oreDensity) {
         boolean deep = worldY < 0;
         double pocket = valueNoise3(worldX * 0.045D, worldY * 0.045D, worldZ * 0.045D, seed ^ 0x1111L);
         if (pocket > 0.86D) {
@@ -695,35 +704,65 @@ public class CubeMap {
             }
             return Blocks.GRAVEL.defaultBlockState();
         }
-        if (vein(worldX, worldY, worldZ, seed, 0xA1, 0.93D)) {
+        if (vein(worldX, worldY, worldZ, seed, 0xA1, 0.93D, oreDensity)) {
             return ore(deep, Blocks.COAL_ORE, Blocks.DEEPSLATE_COAL_ORE);
         }
-        if (vein(worldX, worldY, worldZ, seed, 0xA2, 0.93D)) {
+        if (vein(worldX, worldY, worldZ, seed, 0xA2, 0.93D, oreDensity)) {
             return ore(deep, Blocks.COPPER_ORE, Blocks.DEEPSLATE_COPPER_ORE);
         }
-        if (vein(worldX, worldY, worldZ, seed, 0xA3, 0.93D)) {
+        if (vein(worldX, worldY, worldZ, seed, 0xA3, 0.93D, oreDensity)) {
             return ore(deep, Blocks.IRON_ORE, Blocks.DEEPSLATE_IRON_ORE);
         }
-        if (vein(worldX, worldY, worldZ, seed, 0xA4, 0.95D)) {
+        if (vein(worldX, worldY, worldZ, seed, 0xA4, 0.95D, oreDensity)) {
             return ore(deep, Blocks.GOLD_ORE, Blocks.DEEPSLATE_GOLD_ORE);
         }
-        if (vein(worldX, worldY, worldZ, seed, 0xA5, 0.95D)) {
+        if (vein(worldX, worldY, worldZ, seed, 0xA5, 0.95D, oreDensity)) {
             return ore(deep, Blocks.LAPIS_ORE, Blocks.DEEPSLATE_LAPIS_ORE);
         }
         double precious = worldY < -32 ? 0.93D : 0.97D;
-        if (vein(worldX, worldY, worldZ, seed, 0xA6, precious)) {
+        if (vein(worldX, worldY, worldZ, seed, 0xA6, precious, oreDensity)) {
             return ore(deep, Blocks.DIAMOND_ORE, Blocks.DEEPSLATE_DIAMOND_ORE);
         }
-        if (vein(worldX, worldY, worldZ, seed, 0xA7, precious)) {
+        if (vein(worldX, worldY, worldZ, seed, 0xA7, precious, oreDensity)) {
             return ore(deep, Blocks.REDSTONE_ORE, Blocks.DEEPSLATE_REDSTONE_ORE);
         }
-        if (vein(worldX, worldY, worldZ, seed, 0xA8, 0.99D)) {
+        if (vein(worldX, worldY, worldZ, seed, 0xA8, 0.99D, oreDensity)) {
             return ore(deep, Blocks.EMERALD_ORE, Blocks.DEEPSLATE_EMERALD_ORE);
         }
         return null;
     }
 
     private static boolean vein(int x, int y, int z, long seed, int salt, double threshold) {
+        return valueNoise3(x * 0.18D, y * 0.18D, z * 0.18D, seed ^ salt) > threshold;
+    }
+
+    /**
+     * Density-scaled vein test: runs {@code floor(density)} deterministic attempts plus one
+     * fractional attempt (gated by a deterministic roll), so 0.0 disables veins, 1.0 is the
+     * default and values up to 5.0 multiply vein frequency.
+     */
+    private static boolean vein(int x, int y, int z, long seed, int salt, double threshold, double density) {
+        if (density <= 0.0D) {
+            return false;
+        }
+        double clamped = Math.min(density, 5.0D);
+        int full = (int) Math.floor(clamped);
+        double fraction = clamped - full;
+        for (int attempt = 0; attempt < full; attempt++) {
+            if (veinOnce(x, y, z, seed, salt + attempt * 0x9E37, threshold)) {
+                return true;
+            }
+        }
+        if (fraction > 0.0D) {
+            double roll = hash3(x, y, z, seed ^ (salt * 0x9E3779B1L) ^ 0xC0FFEEL);
+            if (roll < fraction && veinOnce(x, y, z, seed, salt + full * 0x9E37, threshold)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean veinOnce(int x, int y, int z, long seed, int salt, double threshold) {
         return valueNoise3(x * 0.18D, y * 0.18D, z * 0.18D, seed ^ salt) > threshold;
     }
 
