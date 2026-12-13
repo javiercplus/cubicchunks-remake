@@ -3,18 +3,24 @@
   "id": "cubichunks_remake",
   "version": "${version}",
   "name": "CubicChunks Re:Make",
-  "description": "Extends Minecraft world height by changing chunk size to 16x16x16 blocks.",
+  "description": "Infinite vertical worlds for Minecraft 26.3. Cubic 16x16x16 chunks from Y=-infinity to Y=+infinity, deep ore veins, 3D underground structures (Ancient Cities, Strongholds, Mineshafts, Ruined Portals, Trial Chambers, Dungeons, Amethyst Geodes), real 3D lighting and 3D collisions, on the vanilla renderer (no Sodium required). Support & donations: https://ko-fi.com/javiercplus",
   "authors": [
-    "Barteks2x",
-    "Cuchaz",
-    "Razaekel"
+    "JavierC"
   ],
-  "contact": {
-    "homepage": "https://github.com/OpenCubicChunks",
-    "sources": "https://github.com/OpenCubicChunks/CubicChunks2"
+  "contributors": {
+    "Original concept & inspiration": [
+      "Barteks2x",
+      "Robinton",
+      "OpenCubicChunks"
+    ]
   },
-  "license": "MIT",
-  "icon": "assets/cubicchunks/logo.png",
+  "contact": {
+    "homepage": "https://ko-fi.com/javiercplus",
+    "sources": "https://www.javierc.online",
+    "email": "franckey@javierc.online"
+  },
+  "license": "WTFPL",
+  "icon": "icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [

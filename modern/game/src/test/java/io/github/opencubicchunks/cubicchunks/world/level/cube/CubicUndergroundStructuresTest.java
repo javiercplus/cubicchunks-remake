@@ -42,9 +42,13 @@ class CubicUndergroundStructuresTest {
         BlockPos dungeon = null;
         BlockPos geode = null;
         BlockPos lava = null;
+        BlockPos ancientCity = null;
+        BlockPos stronghold = null;
+        BlockPos ruinedPortal = null;
+        BlockPos trial = null;
         int scanned = 0;
         outer:
-        for (int y = -3; y >= -10; y--) {
+        for (int y = -3; y >= -12; y--) {
             for (int x = -14; x <= 14; x++) {
                 for (int z = -14; z <= 14; z++) {
                     CloPos pos = CloPos.cube(x, y, z);
@@ -67,7 +71,21 @@ class CubicUndergroundStructuresTest {
                     if (lava == null && flags[3]) {
                         lava = new BlockPos(x, y, z);
                     }
-                    if (mine != null && dungeon != null && geode != null && lava != null) {
+                    if (ancientCity == null && flags[4]) {
+                        ancientCity = new BlockPos(x, y, z);
+                    }
+                    if (stronghold == null && flags[5]) {
+                        stronghold = new BlockPos(x, y, z);
+                    }
+                    if (ruinedPortal == null && flags[6]) {
+                        ruinedPortal = new BlockPos(x, y, z);
+                    }
+                    if (trial == null && flags[7]) {
+                        trial = new BlockPos(x, y, z);
+                    }
+                    if (mine != null && dungeon != null && geode != null && lava != null
+                            && ancientCity != null && stronghold != null && ruinedPortal != null
+                            && trial != null) {
                         break outer;
                     }
                 }
@@ -78,9 +96,13 @@ class CubicUndergroundStructuresTest {
         assertNotNull(dungeon, "expected at least one monster room (spawner + chests); scanned " + scanned);
         assertNotNull(geode, "expected at least one amethyst geode (calcite + amethyst); scanned " + scanned);
         assertNotNull(lava, "expected at least one underground lava lake; scanned " + scanned);
+        assertNotNull(ancientCity, "expected at least one ancient city (reinforced deepslate + sculk); scanned " + scanned);
+        assertNotNull(stronghold, "expected at least one stronghold (end portal frame + stone bricks); scanned " + scanned);
+        assertNotNull(ruinedPortal, "expected at least one ruined portal (crying obsidian + netherrack); scanned " + scanned);
+        assertNotNull(trial, "expected at least one trial chamber (tuff bricks); scanned " + scanned);
 
         // Disabling the toggle must produce an empty cube at the same coordinates.
-        for (BlockPos coord : new BlockPos[] {mine, dungeon, geode, lava}) {
+        for (BlockPos coord : new BlockPos[] {mine, dungeon, geode, lava, ancientCity, stronghold, ruinedPortal, trial}) {
             LevelCube disabled = new LevelCube(CloPos.cube(coord.getX(), coord.getY(), coord.getZ()), factory);
             int placed = CubicUndergroundStructures.generate(disabled, SEED, false, 1.0D);
             assertTrue(placed == 0, "disabled generator must place nothing");
@@ -102,13 +124,20 @@ class CubicUndergroundStructuresTest {
         assertTrue(config.undergroundStructureFrequency() == 4.0D);
     }
 
-    /** @return flags {mineshaft, dungeon, geode, lava} */
+    /** @return flags {mineshaft, dungeon, geode, lava, ancientCity, stronghold, ruinedPortal, trial} */
     private static boolean[] scan(LevelCube cube) {
         boolean mine = false;
         boolean dungeon = false;
         boolean calcite = false;
         boolean amethyst = false;
         boolean lava = false;
+        boolean reinforced = false;
+        boolean sculk = false;
+        boolean endFrame = false;
+        boolean stoneBricks = false;
+        boolean cryingObsidian = false;
+        boolean netherrack = false;
+        boolean tuffBricks = false;
         for (int y = 0; y < LevelCube.SIZE; y++) {
             for (int x = 0; x < LevelCube.SIZE; x++) {
                 for (int z = 0; z < LevelCube.SIZE; z++) {
@@ -130,10 +159,36 @@ class CubicUndergroundStructuresTest {
                     if (b == Blocks.LAVA) {
                         lava = true;
                     }
+                    if (b == Blocks.REINFORCED_DEEPSLATE) {
+                        reinforced = true;
+                    }
+                    if (b == Blocks.SCULK || b == Blocks.SCULK_VEIN
+                            || b == Blocks.SCULK_SENSOR || b == Blocks.SCULK_SHRIEKER) {
+                        sculk = true;
+                    }
+                    if (b == Blocks.END_PORTAL_FRAME) {
+                        endFrame = true;
+                    }
+                    if (b == Blocks.STONE_BRICKS) {
+                        stoneBricks = true;
+                    }
+                    if (b == Blocks.CRYING_OBSIDIAN) {
+                        cryingObsidian = true;
+                    }
+                    if (b == Blocks.NETHERRACK) {
+                        netherrack = true;
+                    }
+                    if (b == Blocks.TUFF_BRICKS) {
+                        tuffBricks = true;
+                    }
                 }
             }
         }
-        return new boolean[] {mine, dungeon, calcite && amethyst, lava};
+        return new boolean[] {
+                mine, dungeon, calcite && amethyst, lava,
+                reinforced && sculk, endFrame && stoneBricks,
+                cryingObsidian && netherrack, tuffBricks
+        };
     }
 
     private static PalettedContainerFactory createFactory() {

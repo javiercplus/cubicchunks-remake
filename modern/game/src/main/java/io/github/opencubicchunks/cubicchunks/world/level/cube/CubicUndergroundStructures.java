@@ -8,6 +8,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.block.AmethystClusterBlock;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.EndPortalFrameBlock;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -26,24 +27,44 @@ import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 public final class CubicUndergroundStructures {
     private static final int MINE_CELL_XZ = 3;
     private static final int MINE_CELL_Y = 2;
-    private static final double MINE_PROB = 0.30D;
+    private static final double MINE_PROB = 0.45D;
 
     private static final int DUNGEON_CELL_XZ = 2;
     private static final int DUNGEON_CELL_Y = 1;
-    private static final double DUNGEON_PROB = 0.15D;
+    private static final double DUNGEON_PROB = 0.30D;
 
     private static final int GEODE_CELL_XZ = 4;
     private static final int GEODE_CELL_Y = 2;
-    private static final double GEODE_PROB = 0.12D;
+    private static final double GEODE_PROB = 0.22D;
 
     private static final int LAKE_CELL_XZ = 2;
     private static final int LAKE_CELL_Y = 1;
-    private static final double LAKE_PROB = 0.18D;
+    private static final double LAKE_PROB = 0.30D;
+
+    private static final int ANCIENT_CITY_CELL_XZ = 5;
+    private static final int ANCIENT_CITY_CELL_Y = 2;
+    private static final double ANCIENT_CITY_PROB = 0.12D;
+
+    private static final int STRONGHOLD_CELL_XZ = 4;
+    private static final int STRONGHOLD_CELL_Y = 1;
+    private static final double STRONGHOLD_PROB = 0.14D;
+
+    private static final int RUINED_PORTAL_CELL_XZ = 2;
+    private static final int RUINED_PORTAL_CELL_Y = 1;
+    private static final double RUINED_PORTAL_PROB = 0.18D;
+
+    private static final int TRIAL_CELL_XZ = 3;
+    private static final int TRIAL_CELL_Y = 1;
+    private static final double TRIAL_PROB = 0.16D;
 
     private static final long SALT_MINE = 0x1111L;
     private static final long SALT_DUNGEON = 0x2222L;
     private static final long SALT_GEODE = 0x3333L;
     private static final long SALT_LAKE = 0x4444L;
+    private static final long SALT_ANCIENT_CITY = 0x5555L;
+    private static final long SALT_STRONGHOLD = 0x6666L;
+    private static final long SALT_RUINED_PORTAL = 0x7777L;
+    private static final long SALT_TRIAL = 0x8888L;
 
     private CubicUndergroundStructures() {
     }
@@ -66,6 +87,10 @@ public final class CubicUndergroundStructures {
         placed += dungeon(cube, worldSeed, freq);
         placed += geode(cube, worldSeed, freq);
         placed += lake(cube, worldSeed, freq);
+        placed += ancientCity(cube, worldSeed, freq);
+        placed += stronghold(cube, worldSeed, freq);
+        placed += ruinedPortal(cube, worldSeed, freq);
+        placed += trialChambers(cube, worldSeed, freq);
         if (placed > 0) {
             CubicLight.relightEmitters(cube);
         }
@@ -456,6 +481,409 @@ public final class CubicUndergroundStructures {
             }
         }
         return placed;
+    }
+
+    // ---- Ancient city ----------------------------------------------------------------
+
+    private static int ancientCity(LevelCube cube, long seed, double freq) {
+        CloPos cp = cube.getCloPos();
+        int cellX = Math.floorDiv(cp.getX(), ANCIENT_CITY_CELL_XZ);
+        int cellY = Math.floorDiv(cp.getY(), ANCIENT_CITY_CELL_Y);
+        int cellZ = Math.floorDiv(cp.getZ(), ANCIENT_CITY_CELL_XZ);
+        long h = hash(seed, cellX, cellY, cellZ, SALT_ANCIENT_CITY);
+        RandomSource rnd = RandomSource.create(h);
+        if (rnd.nextDouble() >= clampProb(ANCIENT_CITY_PROB * freq)) {
+            return 0;
+        }
+        int cellOX = cellX * ANCIENT_CITY_CELL_XZ * LevelCube.SIZE;
+        int cellOY = cellY * ANCIENT_CITY_CELL_Y * LevelCube.SIZE;
+        int cellOZ = cellZ * ANCIENT_CITY_CELL_XZ * LevelCube.SIZE;
+        int cellW = ANCIENT_CITY_CELL_XZ * LevelCube.SIZE;
+        int cellH = ANCIENT_CITY_CELL_Y * LevelCube.SIZE;
+        int cellD = ANCIENT_CITY_CELL_XZ * LevelCube.SIZE;
+        int w = 21 + rnd.nextInt(5);
+        int d = 21 + rnd.nextInt(5);
+        int height = 9;
+        int spanX = cellW - w - 8;
+        int spanZ = cellD - d - 8;
+        if (spanX <= 0 || spanZ <= 0) {
+            return 0;
+        }
+        int minX = cellOX + 4 + rnd.nextInt(spanX);
+        int minZ = cellOZ + 4 + rnd.nextInt(spanZ);
+        int floorY = cellOY + 8 + rnd.nextInt(Math.max(1, cellH - height - 16));
+        if (floorY + height >= -48) {
+            return 0; // ancient cities are very deep
+        }
+        if (floorY < cellOY + 4 || floorY + height > cellOY + cellH - 4) {
+            return 0;
+        }
+        int ox = cp.getX() * LevelCube.SIZE;
+        int oy = cp.getY() * LevelCube.SIZE;
+        int oz = cp.getZ() * LevelCube.SIZE;
+        int maxX = minX + w - 1;
+        int maxZ = minZ + d - 1;
+        int ceilY = floorY + height - 1;
+        int cx = minX + w / 2;
+        int cz = minZ + d / 2;
+        int placed = 0;
+
+        for (int wy = floorY; wy <= ceilY; wy++) {
+            for (int wx = minX; wx <= maxX; wx++) {
+                for (int wz = minZ; wz <= maxZ; wz++) {
+                    boolean border = wx == minX || wx == maxX || wz == minZ || wz == maxZ
+                            || wy == floorY || wy == ceilY;
+                    BlockState state;
+                    if (!border) {
+                        state = Blocks.AIR.defaultBlockState();
+                    } else {
+                        long bh = hash(seed, wx, wy, wz, SALT_ANCIENT_CITY ^ 0xA1L);
+                        double u = unit(bh);
+                        if (u < 0.10D) {
+                            state = Blocks.SCULK.defaultBlockState();
+                        } else if (u < 0.14D && wy != floorY) {
+                            state = Blocks.SCULK_VEIN.defaultBlockState();
+                        } else if (u < 0.15D && wy != floorY) {
+                            state = Blocks.SCULK_SENSOR.defaultBlockState();
+                        } else if (u < 0.155D && wy != floorY) {
+                            state = Blocks.SCULK_SHRIEKER.defaultBlockState();
+                        } else {
+                            state = (u < 0.5D ? Blocks.DEEPSLATE_BRICKS : Blocks.POLISHED_DEEPSLATE)
+                                    .defaultBlockState();
+                        }
+                        if (wy == floorY && Math.abs(wz - cz) <= 1) {
+                            state = Blocks.DEEPSLATE_TILES.defaultBlockState();
+                        }
+                    }
+                    if (put(cube, ox, oy, oz, wx, wy, wz, state)) {
+                        placed++;
+                    }
+                }
+            }
+        }
+
+        // Central reinforced-deepslate "portal" monument (5x5 hollow ring).
+        for (int wy = floorY + 1; wy <= floorY + 4; wy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    if (Math.abs(dx) != 2 && Math.abs(dz) != 2) {
+                        continue;
+                    }
+                    if (put(cube, ox, oy, oz, cx + dx, wy, cz + dz,
+                            Blocks.REINFORCED_DEEPSLATE.defaultBlockState())) {
+                        placed++;
+                    }
+                }
+            }
+        }
+        placed += chest(cube, cx, floorY + 1, cz, seed, BuiltInLootTables.ANCIENT_CITY);
+        placed += chest(cube, minX + 3, floorY + 1, minZ + 3, seed, BuiltInLootTables.ANCIENT_CITY);
+
+        // Soul lanterns on the floor near the corners (light emitters).
+        int[][] lanterns = {{minX + 3, minZ + 3}, {maxX - 3, minZ + 3}, {minX + 3, maxZ - 3}, {maxX - 3, maxZ - 3}};
+        for (int[] l : lanterns) {
+            if (put(cube, ox, oy, oz, l[0], floorY + 1, l[1], Blocks.SOUL_LANTERN.defaultBlockState())) {
+                placed++;
+            }
+        }
+        return placed;
+    }
+
+    // ---- Stronghold ------------------------------------------------------------------
+
+    private static int stronghold(LevelCube cube, long seed, double freq) {
+        CloPos cp = cube.getCloPos();
+        int cellX = Math.floorDiv(cp.getX(), STRONGHOLD_CELL_XZ);
+        int cellY = Math.floorDiv(cp.getY(), STRONGHOLD_CELL_Y);
+        int cellZ = Math.floorDiv(cp.getZ(), STRONGHOLD_CELL_XZ);
+        long h = hash(seed, cellX, cellY, cellZ, SALT_STRONGHOLD);
+        RandomSource rnd = RandomSource.create(h);
+        if (rnd.nextDouble() >= clampProb(STRONGHOLD_PROB * freq)) {
+            return 0;
+        }
+        int cellOX = cellX * STRONGHOLD_CELL_XZ * LevelCube.SIZE;
+        int cellOY = cellY * STRONGHOLD_CELL_Y * LevelCube.SIZE;
+        int cellOZ = cellZ * STRONGHOLD_CELL_XZ * LevelCube.SIZE;
+        int cellW = STRONGHOLD_CELL_XZ * LevelCube.SIZE;
+        int cellH = STRONGHOLD_CELL_Y * LevelCube.SIZE;
+        int cellD = STRONGHOLD_CELL_XZ * LevelCube.SIZE;
+        int w = 15;
+        int d = 15;
+        int height = 7;
+        int spanX = cellW - w - 8;
+        int spanZ = cellD - d - 8;
+        if (spanX <= 0 || spanZ <= 0) {
+            return 0;
+        }
+        int minX = cellOX + 4 + rnd.nextInt(spanX);
+        int minZ = cellOZ + 4 + rnd.nextInt(spanZ);
+        int floorY = cellOY + 5 + rnd.nextInt(Math.max(1, cellH - height - 12));
+        floorY = Math.min(floorY, 16 - height - 1);
+        floorY = Math.max(floorY, cellOY + 2);
+        if (floorY + height > cellOY + cellH - 2 || floorY + height >= 16) {
+            return 0;
+        }
+        int ox = cp.getX() * LevelCube.SIZE;
+        int oy = cp.getY() * LevelCube.SIZE;
+        int oz = cp.getZ() * LevelCube.SIZE;
+        int maxX = minX + w - 1;
+        int maxZ = minZ + d - 1;
+        int ceilY = floorY + height - 1;
+        int cx = minX + w / 2;
+        int cz = minZ + d / 2;
+        int placed = 0;
+
+        for (int wy = floorY; wy <= ceilY; wy++) {
+            for (int wx = minX; wx <= maxX; wx++) {
+                for (int wz = minZ; wz <= maxZ; wz++) {
+                    boolean border = wx == minX || wx == maxX || wz == minZ || wz == maxZ
+                            || wy == floorY || wy == ceilY;
+                    BlockState state;
+                    if (!border) {
+                        state = Blocks.AIR.defaultBlockState();
+                    } else if (wy == floorY) {
+                        state = Blocks.STONE_BRICKS.defaultBlockState();
+                    } else {
+                        double u = unit(hash(seed, wx, wy, wz, SALT_STRONGHOLD ^ 0xB1L));
+                        if (u < 0.20D) {
+                            state = Blocks.MOSSY_STONE_BRICKS.defaultBlockState();
+                        } else if (u < 0.32D) {
+                            state = Blocks.CRACKED_STONE_BRICKS.defaultBlockState();
+                        } else {
+                            state = Blocks.STONE_BRICKS.defaultBlockState();
+                        }
+                    }
+                    if (put(cube, ox, oy, oz, wx, wy, wz, state)) {
+                        placed++;
+                    }
+                }
+            }
+        }
+
+        // End portal frame ring: 12 frames on a 5x5 perimeter around a 3x3 air core.
+        int px = cx;
+        int pz = minZ + 3;
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dz = -2; dz <= 2; dz++) {
+                if ((Math.abs(dx) == 2) == (Math.abs(dz) == 2)) {
+                    continue; // skip corners and the 3x3 interior
+                }
+                Direction facing = Math.abs(dx) == 2
+                        ? (dx > 0 ? Direction.WEST : Direction.EAST)
+                        : (dz > 0 ? Direction.NORTH : Direction.SOUTH);
+                boolean eye = unit(hash(seed, px + dx, floorY + 1, pz + dz, SALT_STRONGHOLD ^ 0xB2L)) < 0.4D;
+                BlockState frame = Blocks.END_PORTAL_FRAME.defaultBlockState()
+                        .setValue(EndPortalFrameBlock.FACING, facing)
+                        .setValue(EndPortalFrameBlock.HAS_EYE, eye);
+                if (put(cube, ox, oy, oz, px + dx, floorY + 1, pz + dz, frame)) {
+                    placed++;
+                }
+            }
+        }
+
+        // Library wall + chests.
+        int libZ = maxZ - 2;
+        for (int wx = minX + 2; wx <= maxX - 2; wx++) {
+            for (int wy = floorY + 1; wy <= floorY + 2; wy++) {
+                if (put(cube, ox, oy, oz, wx, wy, libZ, Blocks.BOOKSHELF.defaultBlockState())) {
+                    placed++;
+                }
+            }
+        }
+        placed += chest(cube, minX + 2, floorY + 1, maxZ - 3, seed, BuiltInLootTables.STRONGHOLD_LIBRARY);
+        placed += chest(cube, maxX - 2, floorY + 1, maxZ - 3, seed, BuiltInLootTables.STRONGHOLD_LIBRARY);
+
+        // Central lava pool (emitter) with a stone-brick rim already present.
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (put(cube, ox, oy, oz, cx + dx, floorY, cz + dz, Blocks.LAVA.defaultBlockState())) {
+                    placed++;
+                }
+                if (put(cube, ox, oy, oz, cx + dx, floorY + 1, cz + dz, Blocks.AIR.defaultBlockState())) {
+                    placed++;
+                }
+            }
+        }
+
+        // Silverfish spawner in a corner.
+        placed += spawner(cube, maxX - 3, floorY + 1, minZ + 3, EntityTypes.SILVERFISH, seed);
+
+        // A few iron-bar accents near the entrance.
+        for (int dz = 1; dz <= 3; dz++) {
+            if (put(cube, ox, oy, oz, minX + 1, floorY + 1, minZ + dz, Blocks.IRON_BARS.defaultBlockState())) {
+                placed++;
+            }
+        }
+        return placed;
+    }
+
+    // ---- Ruined portal ---------------------------------------------------------------
+
+    private static int ruinedPortal(LevelCube cube, long seed, double freq) {
+        CloPos cp = cube.getCloPos();
+        int cellX = Math.floorDiv(cp.getX(), RUINED_PORTAL_CELL_XZ);
+        int cellY = Math.floorDiv(cp.getY(), RUINED_PORTAL_CELL_Y);
+        int cellZ = Math.floorDiv(cp.getZ(), RUINED_PORTAL_CELL_XZ);
+        long h = hash(seed, cellX, cellY, cellZ, SALT_RUINED_PORTAL);
+        RandomSource rnd = RandomSource.create(h);
+        if (rnd.nextDouble() >= clampProb(RUINED_PORTAL_PROB * freq)) {
+            return 0;
+        }
+        int cellOX = cellX * RUINED_PORTAL_CELL_XZ * LevelCube.SIZE;
+        int cellOY = cellY * RUINED_PORTAL_CELL_Y * LevelCube.SIZE;
+        int cellOZ = cellZ * RUINED_PORTAL_CELL_XZ * LevelCube.SIZE;
+        int cellW = RUINED_PORTAL_CELL_XZ * LevelCube.SIZE;
+        int cellH = RUINED_PORTAL_CELL_Y * LevelCube.SIZE;
+        int cellD = RUINED_PORTAL_CELL_XZ * LevelCube.SIZE;
+        int cx = cellOX + 12 + rnd.nextInt(Math.max(1, cellW - 24));
+        int cz = cellOZ + 12 + rnd.nextInt(Math.max(1, cellD - 24));
+        int floorY = cellOY + 6 + rnd.nextInt(Math.max(1, cellH - 16));
+        if (floorY + 6 >= 48) {
+            return 0;
+        }
+        int ox = cp.getX() * LevelCube.SIZE;
+        int oy = cp.getY() * LevelCube.SIZE;
+        int oz = cp.getZ() * LevelCube.SIZE;
+        int placed = 0;
+
+        // Platform of netherrack with magma specks.
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                long bh = hash(seed, cx + dx, floorY, cz + dz, SALT_RUINED_PORTAL ^ 0xC1L);
+                BlockState state = unit(bh) < 0.15D ? Blocks.MAGMA_BLOCK.defaultBlockState()
+                        : Blocks.NETHERRACK.defaultBlockState();
+                if (put(cube, ox, oy, oz, cx + dx, floorY, cz + dz, state)) {
+                    placed++;
+                }
+            }
+        }
+        // Incomplete obsidian/crying-obsidian arch.
+        for (int wy = floorY + 1; wy <= floorY + 4; wy++) {
+            for (int sx : new int[] {cx - 2, cx + 2}) {
+                BlockState state = unit(hash(seed, sx, wy, cz, SALT_RUINED_PORTAL ^ 0xC2L)) < 0.35D
+                        ? Blocks.CRYING_OBSIDIAN.defaultBlockState() : Blocks.OBSIDIAN.defaultBlockState();
+                if (put(cube, ox, oy, oz, sx, wy, cz, state)) {
+                    placed++;
+                }
+            }
+        }
+        for (int dx = -2; dx <= 2; dx++) {
+            if (dx == 0) {
+                continue; // broken top-center
+            }
+            if (put(cube, ox, oy, oz, cx + dx, floorY + 5, cz, Blocks.OBSIDIAN.defaultBlockState())) {
+                placed++;
+            }
+        }
+        // Accents and loot.
+        if (put(cube, ox, oy, oz, cx - 1, floorY + 1, cz - 2, Blocks.GOLD_BLOCK.defaultBlockState())) {
+            placed++;
+        }
+        for (int dx = -3; dx <= 3; dx += 2) {
+            if (put(cube, ox, oy, oz, cx + dx, floorY + 1, cz - 3, Blocks.STONE_BRICKS.defaultBlockState())) {
+                placed++;
+            }
+        }
+        placed += chest(cube, cx + 1, floorY + 1, cz - 2, seed, BuiltInLootTables.RUINED_PORTAL);
+        return placed;
+    }
+
+    // ---- Trial chambers (compact) -----------------------------------------------------
+
+    private static int trialChambers(LevelCube cube, long seed, double freq) {
+        CloPos cp = cube.getCloPos();
+        int cellX = Math.floorDiv(cp.getX(), TRIAL_CELL_XZ);
+        int cellY = Math.floorDiv(cp.getY(), TRIAL_CELL_Y);
+        int cellZ = Math.floorDiv(cp.getZ(), TRIAL_CELL_XZ);
+        long h = hash(seed, cellX, cellY, cellZ, SALT_TRIAL);
+        RandomSource rnd = RandomSource.create(h);
+        if (rnd.nextDouble() >= clampProb(TRIAL_PROB * freq)) {
+            return 0;
+        }
+        int cellOX = cellX * TRIAL_CELL_XZ * LevelCube.SIZE;
+        int cellOY = cellY * TRIAL_CELL_Y * LevelCube.SIZE;
+        int cellOZ = cellZ * TRIAL_CELL_XZ * LevelCube.SIZE;
+        int cellW = TRIAL_CELL_XZ * LevelCube.SIZE;
+        int cellH = TRIAL_CELL_Y * LevelCube.SIZE;
+        int cellD = TRIAL_CELL_XZ * LevelCube.SIZE;
+        int w = 13;
+        int d = 13;
+        int height = 7;
+        int spanX = cellW - w - 8;
+        int spanZ = cellD - d - 8;
+        if (spanX <= 0 || spanZ <= 0) {
+            return 0;
+        }
+        int minX = cellOX + 4 + rnd.nextInt(spanX);
+        int minZ = cellOZ + 4 + rnd.nextInt(spanZ);
+        int floorY = cellOY + 5 + rnd.nextInt(Math.max(1, cellH - height - 12));
+        if (floorY + height >= 32) {
+            return 0;
+        }
+        int ox = cp.getX() * LevelCube.SIZE;
+        int oy = cp.getY() * LevelCube.SIZE;
+        int oz = cp.getZ() * LevelCube.SIZE;
+        int maxX = minX + w - 1;
+        int maxZ = minZ + d - 1;
+        int ceilY = floorY + height - 1;
+        int cx = minX + w / 2;
+        int cz = minZ + d / 2;
+        int placed = 0;
+        for (int wy = floorY; wy <= ceilY; wy++) {
+            for (int wx = minX; wx <= maxX; wx++) {
+                for (int wz = minZ; wz <= maxZ; wz++) {
+                    boolean border = wx == minX || wx == maxX || wz == minZ || wz == maxZ
+                            || wy == floorY || wy == ceilY;
+                    BlockState state;
+                    if (!border) {
+                        state = Blocks.AIR.defaultBlockState();
+                    } else if (wy == floorY) {
+                        long bh = hash(seed, wx, floorY, wz, SALT_TRIAL ^ 0xD1L);
+                        state = unit(bh) < 0.12D ? Blocks.SUSPICIOUS_GRAVEL.defaultBlockState()
+                                : Blocks.TUFF_BRICKS.defaultBlockState();
+                    } else {
+                        double u = unit(hash(seed, wx, wy, wz, SALT_TRIAL ^ 0xD2L));
+                        if (u < 0.55D) {
+                            state = Blocks.TUFF_BRICKS.defaultBlockState();
+                        } else if (u < 0.8D) {
+                            state = Blocks.MUD_BRICKS.defaultBlockState();
+                        } else {
+                            state = Blocks.TERRACOTTA.defaultBlockState();
+                        }
+                    }
+                    if (put(cube, ox, oy, oz, wx, wy, wz, state)) {
+                        placed++;
+                    }
+                }
+            }
+        }
+        EntityType<?> type = switch (rnd.nextInt(3)) {
+            case 0 -> EntityTypes.ZOMBIE;
+            case 1 -> EntityTypes.SKELETON;
+            default -> EntityTypes.SPIDER;
+        };
+        placed += spawner(cube, cx, floorY + 1, cz, type, seed);
+        placed += chest(cube, minX + 2, floorY + 1, minZ + 2, seed, BuiltInLootTables.TRIAL_CHAMBERS_REWARD);
+        placed += chest(cube, maxX - 2, floorY + 1, maxZ - 2, seed, BuiltInLootTables.TRIAL_CHAMBERS_REWARD);
+        if (put(cube, ox, oy, oz, maxX - 2, floorY + 1, minZ + 2, Blocks.DECORATED_POT.defaultBlockState())) {
+            placed++;
+        }
+        return placed;
+    }
+
+    // ---- Block helpers ----------------------------------------------------------------
+
+    /** Writes {@code state} at world coordinates only if that position falls inside {@code cube}. */
+    private static boolean put(LevelCube cube, int ox, int oy, int oz, int wx, int wy, int wz, BlockState state) {
+        int lx = wx - ox;
+        int ly = wy - oy;
+        int lz = wz - oz;
+        if (lx < 0 || lx >= LevelCube.SIZE || ly < 0 || ly >= LevelCube.SIZE
+                || lz < 0 || lz >= LevelCube.SIZE) {
+            return false;
+        }
+        cube.setBlockState(lx, ly, lz, state);
+        return true;
     }
 
     // ---- Block-entity helpers ---------------------------------------------------------

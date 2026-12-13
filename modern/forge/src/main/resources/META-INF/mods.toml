@@ -9,6 +9,9 @@ version="${mod_version}"
 displayName="${mod_name}"
 authors="${mod_authors}"
 description='''${mod_description}'''
+logoFile="icon.png"
+displayURL="https://ko-fi.com/javiercplus"
+issueTrackerURL="https://www.javierc.online"
 
 [[dependencies.${mod_id}]]
     modId="forge"

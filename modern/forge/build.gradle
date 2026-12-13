@@ -133,6 +133,8 @@ tasks.named('processResources', ProcessResources) {
 }
 
 tasks.named('jar', Jar) {
+    // Bundle the WTFPL-BABE PUBLIC LICENSE (repo root) inside the mod jar.
+    from("${projectDir}/../../LICENSE")
     manifest {
         attributes([
                 'Specification-Title'   : mod_id,
