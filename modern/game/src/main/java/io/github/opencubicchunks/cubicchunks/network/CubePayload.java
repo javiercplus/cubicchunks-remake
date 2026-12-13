@@ -23,7 +23,7 @@ import net.minecraft.world.level.chunk.PalettedContainerFactory;
  */
 public record CubePayload(LevelCube cube) implements CustomPacketPayload {
     public static final Type<CubePayload> TYPE =
-            new Type<>(Identifier.fromNamespaceAndPath("cubicchunks", "cube"));
+            new Type<>(Identifier.fromNamespaceAndPath("cubichunks_remake", "cube"));
 
     private static final int FLAG_BLOCK_LIGHT = 1;
     private static final int FLAG_SKY_LIGHT = 2;

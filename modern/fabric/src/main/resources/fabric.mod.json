@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": "cubicchunks",
+  "id": "cubichunks_remake",
   "version": "${version}",
   "name": "CubicChunks Re:Make",
   "description": "Extends Minecraft world height by changing chunk size to 16x16x16 blocks.",
@@ -29,11 +29,11 @@
   },
   "mixins": [
     {
-      "config": "cubicchunks.mixins.json",
+      "config": "cubichunks_remake.mixins.json",
       "environment": "*"
     },
     {
-      "config": "cubicchunks.client.mixins.json",
+      "config": "cubichunks_remake.client.mixins.json",
       "environment": "client"
     }
   ],

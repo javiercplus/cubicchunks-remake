@@ -24,7 +24,7 @@ import org.slf4j.LoggerFactory;
  * Mixins when no callback exists.</p>
  */
 public class CubicChunksFabric implements ModInitializer {
-    public static final String MOD_ID = "cubicchunks";
+    public static final String MOD_ID = "cubichunks_remake";
     public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
     @Override

@@ -22,7 +22,7 @@ public final class ForgeCubicNetworking implements CubicNetworking.INetworking {
 
     @Override
     public void registerPayloads() {
-        channel = ChannelBuilder.named(Identifier.fromNamespaceAndPath("cubicchunks", "main"))
+        channel = ChannelBuilder.named(Identifier.fromNamespaceAndPath("cubichunks_remake", "main"))
                 .networkProtocolVersion(1)
                 .payloadChannel()
                 .play()

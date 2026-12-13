@@ -11,7 +11,7 @@ import net.minecraft.world.level.block.state.BlockState;
 /** Server -> client compact single-block delta inside an already-sent cube. */
 public record CubeBlockUpdatePayload(BlockPos pos, BlockState state) implements CustomPacketPayload {
     public static final Type<CubeBlockUpdatePayload> TYPE =
-            new Type<>(Identifier.fromNamespaceAndPath("cubicchunks", "cube_block_update"));
+            new Type<>(Identifier.fromNamespaceAndPath("cubichunks_remake", "cube_block_update"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, CubeBlockUpdatePayload> STREAM_CODEC = StreamCodec.of(
             (RegistryFriendlyByteBuf buf, CubeBlockUpdatePayload payload) -> {
