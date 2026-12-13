@@ -36,9 +36,11 @@ jobs:
           set -euo pipefail
           DATE="$(date -u +%Y.%m.%d)"        # e.g. 2026.12.13
           TAG="v${DATE}"                     # e.g. v2026.12.13
-          VERSION="26.3-${DATE}"             # e.g. 26.3-2026.12.13
+          VERSION_263="26.3-${DATE}"         # e.g. 26.3-2026.12.13
+          VERSION_264="26.4-${DATE}"         # e.g. 26.4-2026.12.13
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version_263=${VERSION_263}" >> "$GITHUB_OUTPUT"
+          echo "version_264=${VERSION_264}" >> "$GITHUB_OUTPUT"
 
           # Already released today? Skip (one release per day).
           if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
@@ -74,35 +76,46 @@ jobs:
         if: steps.check.outputs.release == 'true'
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build Forge
+      - name: Build Forge 26.3
         if: steps.check.outputs.release == 'true'
         working-directory: modern/forge
-        run: ./gradlew --no-daemon --stacktrace build -Pmod_version=${{ steps.check.outputs.version }}
+        run: ./gradlew --no-daemon --stacktrace build -Pmod_version=${{ steps.check.outputs.version_263 }}
 
-      - name: Build Fabric
+      - name: Build Fabric 26.3
         if: steps.check.outputs.release == 'true'
         working-directory: modern/fabric
-        run: ./gradlew --no-daemon --stacktrace build -Pversion=${{ steps.check.outputs.version }}
+        run: ./gradlew --no-daemon --stacktrace build -Pversion=${{ steps.check.outputs.version_263 }}
+
+      - name: Build Forge 26.4
+        if: steps.check.outputs.release == 'true'
+        working-directory: modern-26.4/forge
+        run: ./gradlew --no-daemon --stacktrace build -Pmod_version=${{ steps.check.outputs.version_264 }}
+
+      - name: Build Fabric 26.4
+        if: steps.check.outputs.release == 'true'
+        working-directory: modern-26.4/fabric
+        run: ./gradlew --no-daemon --stacktrace build -Pversion=${{ steps.check.outputs.version_264 }}
 
       - name: Publish GitHub Release
         if: steps.check.outputs.release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.check.outputs.tag }}
-          name: CubicChunks Re:Make ${{ steps.check.outputs.version }}
+          name: CubicChunks Re:Make 26.3 & 26.4 — ${{ steps.check.outputs.tag }}
           body: |
-            **CubicChunks Re:Make ${{ steps.check.outputs.version }}** — automated dated release.
-
-            Infinite vertical worlds for Minecraft 26.3 / Java 25 (Forge + Fabric),
-            on the vanilla renderer (no Sodium required).
+            **CubicChunks Re:Make** — automated dated release for Minecraft 26.3 and 26.4 / Java 25
+            (Forge + Fabric), on the vanilla renderer (no Sodium required).
 
             ### Files
-            - `cubichunks_remake-${{ steps.check.outputs.version }}.jar` — **Forge** 26.3
-            - `cubichunks_remake-fabric-${{ steps.check.outputs.version }}.jar` — **Fabric** 26.3
+            - `cubichunks_remake-${{ steps.check.outputs.version_263 }}.jar` — **Forge** 26.3
+            - `cubichunks_remake-fabric-${{ steps.check.outputs.version_263 }}.jar` — **Fabric** 26.3
+            - `cubichunks_remake-${{ steps.check.outputs.version_264 }}.jar` — **Forge** 26.4
+            - `cubichunks_remake-fabric-${{ steps.check.outputs.version_264 }}.jar` — **Fabric** 26.4
 
             ### Requirements
-            - Minecraft **26.3**, Java **25**
-            - Forge **26.3-66.1.11+** or Fabric Loader **0.20.1+** with Fabric API **0.169.0+26.3**
+            - Java **25**
+            - **Minecraft 26.3**: Forge **26.3-66.1.11+** or Fabric Loader **0.20.1+** with Fabric API **0.169.0+26.3**
+            - **Minecraft 26.4**: Forge **26.4-67.0.4+** or Fabric Loader **0.20.1+** with Fabric API **0.169.4+26.4**
 
             ### Highlights
             - Infinite vertical cubic world (Y = -∞ … +∞)
@@ -114,6 +127,8 @@ jobs:
 
             Support & donations: https://ko-fi.com/javiercplus
           files: |
-            modern/forge/build/libs/cubichunks_remake-${{ steps.check.outputs.version }}.jar
-            modern/fabric/build/libs/cubichunks_remake-fabric-${{ steps.check.outputs.version }}.jar
+            modern/forge/build/libs/cubichunks_remake-${{ steps.check.outputs.version_263 }}.jar
+            modern/fabric/build/libs/cubichunks_remake-fabric-${{ steps.check.outputs.version_263 }}.jar
+            modern-26.4/forge/build/libs/cubichunks_remake-${{ steps.check.outputs.version_264 }}.jar
+            modern-26.4/fabric/build/libs/cubichunks_remake-fabric-${{ steps.check.outputs.version_264 }}.jar
           fail_on_unmatched_files: true
