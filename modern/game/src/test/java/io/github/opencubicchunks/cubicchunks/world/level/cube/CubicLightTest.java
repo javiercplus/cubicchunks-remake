@@ -2,6 +2,7 @@ package io.github.opencubicchunks.cubicchunks.world.level.cube;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Iterator;
 import java.util.List;
@@ -11,6 +12,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
 import net.minecraft.core.IdMap;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -51,6 +53,34 @@ class CubicLightTest {
         assertEquals(0, cube.getBlockLightAt(5, 12, 5));
         assertEquals(0, cube.getBlockLightAt(6, 12, 5));
         assertEquals(0, cube.getBlockLightAt(7, 12, 5));
+    }
+
+    @Test
+    void sampleReturnsDarkUndergroundAndLightNearTorch() {
+        int minY = -64;
+        int maxY = 320;
+        int worldY = -1148;
+        LevelCube cube = new LevelCube(CloPos.cube(0, worldY >> 5, 0), factory); // cube Y -36, origin -1152
+        int ly = worldY & (LevelCube.SIZE - 1); // local y 4
+        CubicLight.CubeSource source = key -> key == cube.getCloPos().asLong() ? cube : null;
+
+        // Underground, no torch: true darkness for both terrain meshing and entities/hand.
+        assertEquals(0, cube.getSkyLightAt(5, ly, 5));
+        assertEquals(0, CubicLight.sample(LightLayer.SKY, worldY, minY, maxY, cube, 5, ly, 5));
+        assertEquals(0, CubicLight.sample(LightLayer.BLOCK, worldY, minY, maxY, cube, 5, ly, 5));
+
+        // A torch must light the block and its neighbour, but sky stays dark underground.
+        CubicLight.onBlockChanged(cube, 5, ly, 5, Blocks.AIR.defaultBlockState(),
+                Blocks.TORCH.defaultBlockState(), source);
+        assertTrue(CubicLight.sample(LightLayer.BLOCK, worldY, minY, maxY, cube, 5, ly, 5) > 0);
+        assertTrue(CubicLight.sample(LightLayer.BLOCK, worldY, minY, maxY, cube, 6, ly, 5) > 0);
+        assertEquals(0, CubicLight.sample(LightLayer.SKY, worldY, minY, maxY, cube, 6, ly, 5));
+
+        // Above the ceiling the sky is fully lit even with no cube loaded.
+        assertEquals(15, CubicLight.sample(LightLayer.SKY, 500, minY, maxY, null, 0, 0, 0));
+        assertEquals(15, CubicLight.sample(LightLayer.SKY, 500, minY, maxY, cube, 5, 12, 5));
+        // Below the floor with no cube: dark.
+        assertEquals(0, CubicLight.sample(LightLayer.SKY, -1148, minY, maxY, null, 0, 0, 0));
     }
 
     @Test

@@ -7,6 +7,7 @@ import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubeMap;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicChunkMapHolder;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicLight;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -208,15 +209,9 @@ public abstract class MixinLevel {
             int y = pos.getY();
             if (y < level.getMinY() || y >= level.getMaxY()) {
                 LevelCube cube = this.cc_peekCubeFor(pos);
-                int lx = pos.getX() & (LevelCube.SIZE - 1);
-                int ly = y & (LevelCube.SIZE - 1);
-                int lz = pos.getZ() & (LevelCube.SIZE - 1);
-                if (layer == LightLayer.SKY) {
-                    int nibble = cube == null ? 0 : cube.getSkyLightAt(lx, ly, lz);
-                    return CubicLightMath.skyBrightness(y, level.getMinY(), level.getMaxY(), cube != null, nibble);
-                }
-                int nibble = cube == null ? 0 : cube.getBlockLightAt(lx, ly, lz);
-                return CubicLightMath.blockBrightness(cube != null, nibble);
+                return CubicLight.sample(layer, y, level.getMinY(), level.getMaxY(), cube,
+                        pos.getX() & (LevelCube.SIZE - 1), y & (LevelCube.SIZE - 1),
+                        pos.getZ() & (LevelCube.SIZE - 1));
             }
         }
         return level.getLightEngine().getLayerListener(layer).getLightValue(pos);

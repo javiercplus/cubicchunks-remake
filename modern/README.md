@@ -1390,3 +1390,30 @@ New test `CubicClientCubesTest.outOfRangeBlockBreakUpdatesCubePredictionAndCodec
 encodes/decodes the delta at `Y=-1148` and `Y=-3000`, applies `setBlockLocal`/`applyBlockUpdate`
 and asserts the cube reaches `AIR`, the codec round-trips, and both the render hook and
 `serverBlockUpdated` fire without a full-cube resend.
+
+## Regression fix: uniform bright underground + black entities (done)
+
+Symptom: deep caves at `Y=-1148` rendered fully lit, while entities/hand rendered black.
+
+Root cause: `MixinRenderSectionRegion.getBrightness` did
+`if (!data.isEmpty()) return data.get(...); return SKY ? 15 : 0;`. Underground cubes have
+all-zero sky layers (`isEmpty() == true`), so the terrain reader fell through to **sky 15**
+— uniformly bright caves — while entities use `MixinLevel.getBrightness`, which correctly
+returned `0`, hence the black models.
+
+Fix: both readers now call the same helper,
+`CubicLight.sample(layer, worldY, minY, maxY, cube, lx, ly, lz)`, which uses
+`CubicLightMath`:
+- `SKY`: `15` when `y >= maxY` (open sky above the ceiling), otherwise the real
+  `LevelCube` sky nibble (0 underground — real darkness).
+- `BLOCK`: the real `LevelCube` block-light nibble (0 unless a torch/lava/emitter is near).
+
+So deep caves are dark again and light up only around emitters (client `CubicLight`
+propagation), and terrain meshing and entity/hand lighting can never disagree. Both light
+nibbles are already serialized in `CubePayload`/`CubeSerializableData`.
+
+Test `CubicLightTest.sampleReturnsDarkUndergroundAndLightNearTorch`:
+- underground cube, no torch → `sample(SKY) == 0` and `sample(BLOCK) == 0`
+  (and `LevelCube.getSkyLightAt == 0`),
+- after placing a torch → `sample(BLOCK) > 0` on the torch and its neighbour, `SKY` stays 0,
+- `Y=500` → `sample(SKY) == 15` with and without a cube; below-floor with no cube → 0.

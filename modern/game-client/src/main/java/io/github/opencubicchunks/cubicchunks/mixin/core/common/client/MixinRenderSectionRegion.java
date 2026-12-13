@@ -3,16 +3,15 @@ package io.github.opencubicchunks.cubicchunks.mixin.core.common.client;
 import io.github.opencubicchunks.cc_core.api.CubicConstants;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicLight;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.material.FluidState;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -75,20 +74,7 @@ public abstract class MixinRenderSectionRegion {
             return this.level.getBrightness(layer, pos);
         }
         LevelCube cube = this.cc_cube(pos);
-        if (cube != null) {
-            int sectionX = SectionPos.blockToSectionCoord(pos.getX())
-                    - cube.getCloPos().getX() * LevelCube.SECTIONS_PER_AXIS;
-            int sectionY = SectionPos.blockToSectionCoord(pos.getY())
-                    - cube.getCloPos().getY() * LevelCube.SECTIONS_PER_AXIS;
-            int sectionZ = SectionPos.blockToSectionCoord(pos.getZ())
-                    - cube.getCloPos().getZ() * LevelCube.SECTIONS_PER_AXIS;
-            DataLayer data = layer == LightLayer.BLOCK
-                    ? cube.getBlockLight(sectionX, sectionY, sectionZ)
-                    : cube.getSkyLight(sectionX, sectionY, sectionZ);
-            if (data != null && !data.isEmpty()) {
-                return data.get(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
-            }
-        }
-        return layer == LightLayer.SKY ? 15 : 0;
+        return CubicLight.sample(layer, pos.getY(), this.level.getMinY(), this.level.getMaxY(), cube,
+                cc_local(pos.getX()), cc_local(pos.getY()), cc_local(pos.getZ()));
     }
 }

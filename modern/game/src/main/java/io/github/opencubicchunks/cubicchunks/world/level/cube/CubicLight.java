@@ -3,7 +3,9 @@ package io.github.opencubicchunks.cubicchunks.world.level.cube;
 import java.util.ArrayDeque;
 
 import io.github.opencubicchunks.cc_core.api.CubicConstants;
+import io.github.opencubicchunks.cubicchunks.util.CubicLightMath;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
@@ -33,6 +35,23 @@ public final class CubicLight {
     }
 
     private CubicLight() {
+    }
+
+    /**
+     * Resolves the light level at a block for an out-of-range {@code Y}. Used by both
+     * {@code MixinLevel.getBrightness} (entities/hand) and
+     * {@code MixinRenderSectionRegion.getBrightness} (terrain meshing) so the two never
+     * disagree. Underground cubes have zeroed sky/block layers → returns 0 (real
+     * darkness); cubes at/above {@code maxY} get sky 15.
+     */
+    public static int sample(LightLayer layer, int worldY, int minY, int maxY,
+                             LevelCube cube, int localX, int localY, int localZ) {
+        if (layer == LightLayer.SKY) {
+            int nibble = cube == null ? 0 : cube.getSkyLightAt(localX, localY, localZ);
+            return CubicLightMath.skyBrightness(worldY, minY, maxY, cube != null, nibble);
+        }
+        int nibble = cube == null ? 0 : cube.getBlockLightAt(localX, localY, localZ);
+        return CubicLightMath.blockBrightness(cube != null, nibble);
     }
 
     /**
