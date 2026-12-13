@@ -80,11 +80,14 @@ public final class CubicChunksConfigScreen extends Screen {
             this.structureFrequencyField.setMaxLength(5);
             this.structureFrequencyField.setValue(Double.toString(config.undergroundStructureFrequency()));
             this.addRenderableWidget(this.structureFrequencyField);
+            this.addRenderableWidget(CycleButton.onOffBuilder(config.generateUndergroundBiomes())
+                    .create(cx - 100, top + 120, 200, 20, Component.literal("Underground 3D biomes"),
+                            (button, value) -> config.setGenerateUndergroundBiomes(value)));
             this.addRenderableWidget(Button.builder(Component.literal("Next: Terrain generation"),
                     button -> {
                         this.page = 1;
                         this.rebuildWidgets();
-                    }).bounds(cx - 100, top + 120, 200, 20).build());
+                    }).bounds(cx - 100, top + 150, 200, 20).build());
         } else {
             this.seaLevelField = new EditBox(this.font, cx - 100, top, 200, 20, Component.literal("Sea level"));
             this.seaLevelField.setMaxLength(6);

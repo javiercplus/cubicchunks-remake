@@ -33,6 +33,7 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
@@ -49,6 +50,7 @@ import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.MobSpawnSettings;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -618,10 +620,24 @@ public class CubeMap {
         }
         decorateUnderground(cube, this.level.getSeed(), minY);
         CubicChunksConfig config = CubicChunksConfig.get();
+        CubicUndergroundBiomes.decorate(cube, this.level.getSeed(), config.generateUndergroundBiomes(),
+                this.undergroundBiomeHolders());
         CubicUndergroundStructures.generate(cube, this.level.getSeed(),
                 config.generateUndergroundStructures(), config.undergroundStructureFrequency());
         cube.setStatus(CubeStatus.FULL);
         return cube;
+    }
+
+    /** Resolves the four underground biome holders; missing ones stay {@code null} (skipped). */
+    private Holder<Biome>[] undergroundBiomeHolders() {
+        net.minecraft.core.Registry<Biome> registry = this.level.registryAccess().lookupOrThrow(Registries.BIOME);
+        @SuppressWarnings("unchecked")
+        Holder<Biome>[] holders = new Holder[CubicUndergroundBiomes.Type.values().length];
+        holders[CubicUndergroundBiomes.Type.DEEP_DARK.ordinal()] = registry.get(Biomes.DEEP_DARK).orElse(null);
+        holders[CubicUndergroundBiomes.Type.DRIPSTONE_CAVES.ordinal()] = registry.get(Biomes.DRIPSTONE_CAVES).orElse(null);
+        holders[CubicUndergroundBiomes.Type.LUSH_CAVES.ordinal()] = registry.get(Biomes.LUSH_CAVES).orElse(null);
+        holders[CubicUndergroundBiomes.Type.SULFUR_CAVES.ordinal()] = registry.get(Biomes.SULFUR_CAVES).orElse(null);
+        return holders;
     }
 
     /** Replaces some solid deep/underground blocks with 3D geological pockets and ore veins. */

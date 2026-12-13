@@ -26,6 +26,7 @@ public final class CubicChunksConfig {
     private int verticalRenderDistance = 8;
     private boolean enable3DVegetation = true;
     private boolean generateUndergroundStructures = true;
+    private boolean generateUndergroundBiomes = true;
     private double undergroundStructureFrequency = 1.0D;
     private int seaLevel = 63;
     private double terrainScale = 1.0D;
@@ -91,6 +92,7 @@ public final class CubicChunksConfig {
             this.verticalRenderDistance = integer(json, "verticalRenderDistance", this.verticalRenderDistance);
             this.enable3DVegetation = bool(json, "enable3DVegetation", this.enable3DVegetation);
             this.generateUndergroundStructures = bool(json, "generateUndergroundStructures", this.generateUndergroundStructures);
+            this.generateUndergroundBiomes = bool(json, "generateUndergroundBiomes", this.generateUndergroundBiomes);
             this.undergroundStructureFrequency = decimal(json, "undergroundStructureFrequency", this.undergroundStructureFrequency);
             this.seaLevel = integer(json, "seaLevel", this.seaLevel);
             this.terrainScale = decimal(json, "terrainScale", this.terrainScale);
@@ -108,6 +110,7 @@ public final class CubicChunksConfig {
                 + "  \"verticalRenderDistance\": " + this.verticalRenderDistance + ",\n"
                 + "  \"enable3DVegetation\": " + this.enable3DVegetation + ",\n"
                 + "  \"generateUndergroundStructures\": " + this.generateUndergroundStructures + ",\n"
+                + "  \"generateUndergroundBiomes\": " + this.generateUndergroundBiomes + ",\n"
                 + "  \"undergroundStructureFrequency\": " + this.undergroundStructureFrequency + ",\n"
                 + "  \"seaLevel\": " + this.seaLevel + ",\n"
                 + "  \"terrainScale\": " + this.terrainScale + "\n"
@@ -125,6 +128,7 @@ public final class CubicChunksConfig {
         this.verticalRenderDistance = 8;
         this.enable3DVegetation = true;
         this.generateUndergroundStructures = true;
+        this.generateUndergroundBiomes = true;
         this.undergroundStructureFrequency = 1.0D;
         this.seaLevel = 63;
         this.terrainScale = 1.0D;
@@ -181,6 +185,14 @@ public final class CubicChunksConfig {
 
     public void setGenerateUndergroundStructures(boolean enabled) {
         this.generateUndergroundStructures = enabled;
+    }
+
+    public boolean generateUndergroundBiomes() {
+        return this.generateUndergroundBiomes;
+    }
+
+    public void setGenerateUndergroundBiomes(boolean enabled) {
+        this.generateUndergroundBiomes = enabled;
     }
 
     public double undergroundStructureFrequency() {
