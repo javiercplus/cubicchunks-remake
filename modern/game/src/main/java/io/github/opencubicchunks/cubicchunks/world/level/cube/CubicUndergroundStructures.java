@@ -57,6 +57,12 @@ public final class CubicUndergroundStructures {
     private static final int TRIAL_CELL_Y = 1;
     private static final double TRIAL_PROB = 0.16D;
 
+    /**
+     * Bottom of the vanilla build range. Structures only generate in cubes whose top is
+     * at or below this Y, leaving the whole vanilla band {@code [-64, 320)} untouched.
+     */
+    private static final int VANILLA_FLOOR_Y = -64;
+
     private static final long SALT_MINE = 0x1111L;
     private static final long SALT_DUNGEON = 0x2222L;
     private static final long SALT_GEODE = 0x3333L;
@@ -78,9 +84,11 @@ public final class CubicUndergroundStructures {
             return 0;
         }
         int originY = cube.getCloPos().getY() * LevelCube.SIZE;
-        if (originY + LevelCube.SIZE > 0) {
-            // Only ever build in cubes strictly below Y=0. Surface cubes are left to the
-            // vanilla/3D-vegetation passes so trees are never overwritten or cut apart.
+        if (originY + LevelCube.SIZE > VANILLA_FLOOR_Y) {
+            // Only build strictly below the vanilla build range: everything in
+            // [VANILLA_FLOOR_Y, +320) is left to Minecraft's native generation so our
+            // structures never overlap vanilla ones. A cube qualifies when its top is
+            // at or below VANILLA_FLOOR_Y (origY + 16 <= -64, i.e. cubeY <= -5).
             return 0;
         }
         double freq = Math.max(0.0D, Math.min(4.0D, frequency));

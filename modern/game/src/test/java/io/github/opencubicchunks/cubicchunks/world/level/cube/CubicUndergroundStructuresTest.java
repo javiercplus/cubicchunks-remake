@@ -48,7 +48,7 @@ class CubicUndergroundStructuresTest {
         BlockPos trial = null;
         int scanned = 0;
         outer:
-        for (int y = -3; y >= -12; y--) {
+        for (int y = -3; y >= -14; y--) {
             for (int x = -14; x <= 14; x++) {
                 for (int z = -14; z <= 14; z++) {
                     CloPos pos = CloPos.cube(x, y, z);
@@ -111,21 +111,46 @@ class CubicUndergroundStructuresTest {
     }
 
     @Test
-    void undergroundStructuresNeverTouchSurface() {
-        // Cubes at/above Y=0 must be left completely untouched so surface trees are
-        // never overwritten or cut apart by the underground structure pass.
-        for (int y = 0; y <= 4; y++) {
+    void undergroundStructuresRespectVanillaRange() {
+        // Cubes are LevelCube.SIZE blocks tall (32 by default), so derive the cubeY boundary
+        // from the size instead of assuming 16. A cube qualifies for structures only when its
+        // top is at or below Y=-64: originY + SIZE <= -64.
+        int size = LevelCube.SIZE;
+        int vanillaFloor = -64;
+        int firstDeepCubeY = Math.floorDiv(vanillaFloor - size, size);
+        assertTrue(firstDeepCubeY * size + size <= vanillaFloor,
+                "first deep cube must fit entirely below the vanilla floor");
+        assertTrue((firstDeepCubeY + 1) * size + size > vanillaFloor,
+                "the next cube up must touch the vanilla band");
+
+        // Every cube at or above the vanilla floor (Y >= -64 up through the band) is untouched.
+        for (int y = firstDeepCubeY + 1; y <= firstDeepCubeY + 10; y++) {
             for (int x = -4; x <= 4; x++) {
                 for (int z = -4; z <= 4; z++) {
                     LevelCube cube = new LevelCube(CloPos.cube(x, y, z), factory);
                     int placed = CubicUndergroundStructures.generate(cube, SEED, true, 4.0D);
                     assertTrue(placed == 0,
-                            "surface cube " + x + "," + y + "," + z + " must not be modified");
+                            "vanilla-range cube " + x + "," + y + "," + z + " must not be modified");
                     assertTrue(cube.isEmpty(),
-                            "surface cube " + x + "," + y + "," + z + " must stay empty");
+                            "vanilla-range cube " + x + "," + y + "," + z + " must stay empty");
                 }
             }
         }
+
+        // Strictly below -64 structures must still generate.
+        int placedBelow = 0;
+        for (int y = firstDeepCubeY; y >= firstDeepCubeY - 8 && placedBelow == 0; y--) {
+            for (int x = -8; x <= 8 && placedBelow == 0; x++) {
+                for (int z = -8; z <= 8; z++) {
+                    LevelCube cube = new LevelCube(CloPos.cube(x, y, z), factory);
+                    placedBelow += CubicUndergroundStructures.generate(cube, SEED, true, 1.0D);
+                    if (placedBelow > 0) {
+                        break;
+                    }
+                }
+            }
+        }
+        assertTrue(placedBelow > 0, "structures must still generate strictly below Y=-64");
     }
 
     @Test

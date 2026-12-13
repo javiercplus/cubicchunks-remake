@@ -616,7 +616,7 @@ public class CubeMap {
         if (CubicChunksConfig.get().enable3DVegetation()) {
             decorateCube(cube, RandomSource.create(cubeSeed(this.level.getSeed(), pos)));
         }
-        decorateUnderground(cube, this.level.getSeed());
+        decorateUnderground(cube, this.level.getSeed(), minY);
         CubicChunksConfig config = CubicChunksConfig.get();
         CubicUndergroundStructures.generate(cube, this.level.getSeed(),
                 config.generateUndergroundStructures(), config.undergroundStructureFrequency());
@@ -625,7 +625,7 @@ public class CubeMap {
     }
 
     /** Replaces some solid deep/underground blocks with 3D geological pockets and ore veins. */
-    private static void decorateUnderground(LevelCube cube, long seed) {
+    private static void decorateUnderground(LevelCube cube, long seed, int minY) {
         int size = LevelCube.SIZE;
         CloPos cpos = cube.getCloPos();
         int originX = cpos.getX() * size;
@@ -633,7 +633,9 @@ public class CubeMap {
         int originZ = cpos.getZ() * size;
         for (int y = 0; y < size; y++) {
             int worldY = originY + y;
-            if (worldY >= 60) {
+            if (worldY >= minY) {
+                // Only decorate below the vanilla build range; the band [minY, maxY) is
+                // generated natively by Minecraft and must not be overwritten here.
                 continue;
             }
             for (int x = 0; x < size; x++) {
