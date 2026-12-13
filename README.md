@@ -52,8 +52,8 @@ Open the config screen (Mod Menu / Forge config) or edit the common config to:
   - `modern/common` — loader-agnostic core (`cc_core`).
   - `modern/game` — shared game logic (cubes, lighting, structures).
   - `modern/game-client` — shared client logic (rendering, prediction).
-  - `modern/forge` — Forge 26.3 mod (`cubichunks_remake-0.1.0.jar`).
-  - `modern/fabric` — Fabric 26.3 mod (`cubichunks_remake-fabric-0.1.0.jar`).
+  - `modern/forge` — Forge 26.3 mod (`cubichunks_remake-26.3-2026.12.13.jar`).
+  - `modern/fabric` — Fabric 26.3 mod (`cubichunks_remake-fabric-26.3-2026.12.13.jar`).
 - `OLDCODE/` — the legacy Minecraft 1.12.2 sources, kept for historical reference only.
 
 ## Building
@@ -69,8 +69,8 @@ cd modern/fabric && JAVA_HOME=/path/to/jdk-25 ./gradlew build
 
 Output jars:
 
-- `modern/forge/build/libs/cubichunks_remake-0.1.0.jar`
-- `modern/fabric/build/libs/cubichunks_remake-fabric-0.1.0.jar`
+- `modern/forge/build/libs/cubichunks_remake-26.3-2026.12.13.jar`
+- `modern/fabric/build/libs/cubichunks_remake-fabric-26.3-2026.12.13.jar`
 
 ## Credits
 

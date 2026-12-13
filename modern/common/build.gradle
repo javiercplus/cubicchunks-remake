@@ -14,7 +14,7 @@ plugins {
 }
 
 group = 'io.github.opencubicchunks'
-version = '0.1.0'
+version = '26.3-2026.12.13'
 
 java {
     toolchain {
