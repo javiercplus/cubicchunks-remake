@@ -1,11 +1,14 @@
 package io.github.opencubicchunks.cubicchunks;
 
+import io.github.opencubicchunks.cubicchunks.command.CubicCommand;
+import io.github.opencubicchunks.cubicchunks.config.CubicChunksConfig;
 import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
 import io.github.opencubicchunks.cubicchunks.platform.CubicPlatform;
 import io.github.opencubicchunks.cubicchunks.platform.FabricCubicPlatform;
 import io.github.opencubicchunks.cubicchunks.platform.FabricCubicNetworking;
 import io.github.opencubicchunks.cubicchunks.smoketest.CubicSmoke;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
@@ -27,6 +30,9 @@ public class CubicChunksFabric implements ModInitializer {
     @Override
     public void onInitialize() {
         CubicPlatform.set(new FabricCubicPlatform());
+        CubicChunksConfig.load(CubicPlatform.configDir());
+        CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) ->
+                CubicCommand.register(dispatcher));
         CubicNetworking.set(new FabricCubicNetworking());
         CubicNetworking.register();
         LOGGER.info("CubicChunks platform: {} (config: {}, production: {})",

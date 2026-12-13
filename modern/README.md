@@ -1109,3 +1109,29 @@ Client mixins are registered as Forge `"client"` entries and as a Fabric
 So the wiring is in place and compiles/applies, but "visually playable at any
 height" remains **unverified** until the client can be driven into a world with
 `Y=500`/`Y=-200` cubes (fix quickPlay or the integrated-server loot-manager bug).
+
+## Config + status + config screen (implemented)
+
+- `CubicChunksConfig` (common): JSON at `config/cubicchunks.json`, created with
+  defaults (`enabled=true`, `verticalRenderDistance=8`, `enable3DVegetation=true`,
+  `seaLevel=63`, `terrainScale=1.0`). `CUBICCHUNKS_CUBIC` / `-Dcubicchunks.cubic`
+  override wins; `save()` persists and `apply()` hot-swaps `CubicRuntime`.
+  Loaded from both loader entrypoints.
+- `/cubicchunks status|reload|config` (shared Brigadier tree, registered via
+  Forge `RegisterCommandsEvent` and Fabric `CommandRegistrationCallback`).
+  `status` reports enabled/source/verticalRenderDistance/loaded cubes.
+- `CubicChunksConfigScreen` (game-client): two pages (General/Render and Terrain),
+  CycleButton for toggles, EditBox for numbers, Save/Reset/Cancel. Forge registers
+  it through `ConfigScreenHandler.ConfigScreenFactory`.
+
+### Not yet done / unverified
+
+- Fabric config screen entry point (ModMenu) is not registered (the ModMenu API is
+  not in the offline dependency cache); Forge's Mods "Config" button works.
+- `CreateWorldScreen` "Cubic Chunks" tab is not implemented.
+- Live Fabric meshing verification is still pending: the local Loom asset cache
+  for index 34 is incomplete and the Forge integrated dev server hits the
+  unrelated `LootModifierManager` bug; no `compiledSections > 0` frame captured yet.
+- `verticalRenderDistance` is applied to the out-of-range frustum selection; the
+  tracking radius remains the env/property value (default 2) to avoid loading
+  17³ cubes per player.

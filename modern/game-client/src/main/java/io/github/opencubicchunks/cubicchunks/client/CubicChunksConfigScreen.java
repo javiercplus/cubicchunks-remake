@@ -1,0 +1,117 @@
+package io.github.opencubicchunks.cubicchunks.client;
+
+import io.github.opencubicchunks.cubicchunks.config.CubicChunksConfig;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+/** Two-page native config screen (General/Render and Terrain generation). */
+public final class CubicChunksConfigScreen extends Screen {
+    private final Screen parent;
+    private int page;
+    private EditBox verticalDistanceField;
+    private EditBox seaLevelField;
+    private EditBox terrainScaleField;
+
+    public CubicChunksConfigScreen(Screen parent) {
+        super(Minecraft.getInstance(), Minecraft.getInstance().font, Component.literal("CubicChunks"));
+        this.parent = parent;
+    }
+
+    @Override
+    protected void init() {
+        this.clearWidgets();
+        CubicChunksConfig config = CubicChunksConfig.get();
+        int cx = this.width / 2;
+        int top = 40;
+
+        if (this.page == 0) {
+            this.addRenderableWidget(CycleButton.onOffBuilder(config.enabled())
+                    .create(cx - 100, top, 200, 20, Component.literal("Cubic generation"),
+                            (button, value) -> config.setEnabled(value)));
+            this.verticalDistanceField = new EditBox(this.font, cx - 100, top + 30, 200, 20,
+                    Component.literal("Vertical render distance (cubes)"));
+            this.verticalDistanceField.setMaxLength(3);
+            this.verticalDistanceField.setValue(Integer.toString(config.verticalRenderDistance()));
+            this.addRenderableWidget(this.verticalDistanceField);
+            this.addRenderableWidget(Button.builder(Component.literal("Next: Terrain generation"),
+                    button -> {
+                        this.page = 1;
+                        this.rebuildWidgets();
+                    }).bounds(cx - 100, top + 60, 200, 20).build());
+        } else {
+            this.seaLevelField = new EditBox(this.font, cx - 100, top, 200, 20, Component.literal("Sea level"));
+            this.seaLevelField.setMaxLength(6);
+            this.seaLevelField.setValue(Integer.toString(config.seaLevel()));
+            this.addRenderableWidget(this.seaLevelField);
+
+            this.terrainScaleField = new EditBox(this.font, cx - 100, top + 30, 200, 20,
+                    Component.literal("Terrain scale"));
+            this.terrainScaleField.setMaxLength(6);
+            this.terrainScaleField.setValue(Double.toString(config.terrainScale()));
+            this.addRenderableWidget(this.terrainScaleField);
+
+            this.addRenderableWidget(CycleButton.onOffBuilder(config.enable3DVegetation())
+                    .create(cx - 100, top + 60, 200, 20, Component.literal("3D vegetation"),
+                            (button, value) -> config.setEnable3DVegetation(value)));
+            this.addRenderableWidget(Button.builder(Component.literal("Back: General and rendering"),
+                    button -> {
+                        this.page = 0;
+                        this.rebuildWidgets();
+                    }).bounds(cx - 100, top + 90, 200, 20).build());
+        }
+
+        this.addRenderableWidget(Button.builder(Component.literal("Save"), button -> this.saveAndClose())
+                .bounds(cx - 100, this.height - 60, 200, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal("Reset defaults"), button -> {
+            CubicChunksConfig.get().resetToDefaults();
+            this.rebuildWidgets();
+        }).bounds(cx - 100, this.height - 36, 96, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal("Cancel"), button -> this.cancel())
+                .bounds(cx + 4, this.height - 36, 96, 20).build());
+    }
+
+    private void saveAndClose() {
+        CubicChunksConfig config = CubicChunksConfig.get();
+        if (this.verticalDistanceField != null) {
+            config.setVerticalRenderDistance(parseInt(this.verticalDistanceField.getValue(), config.verticalRenderDistance()));
+        }
+        if (this.seaLevelField != null) {
+            config.setSeaLevel(parseInt(this.seaLevelField.getValue(), config.seaLevel()));
+        }
+        if (this.terrainScaleField != null) {
+            config.setTerrainScale(parseDouble(this.terrainScaleField.getValue(), config.terrainScale()));
+        }
+        config.apply();
+        config.save();
+        Minecraft.getInstance().setScreenAndShow(this.parent);
+    }
+
+    private void cancel() {
+        Minecraft.getInstance().setScreenAndShow(this.parent);
+    }
+
+    @Override
+    public void onClose() {
+        this.cancel();
+    }
+
+    private static int parseInt(String value, int fallback) {
+        try {
+            return Integer.parseInt(value.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private static double parseDouble(String value, double fallback) {
+        try {
+            return Double.parseDouble(value.trim());
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+}

@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 
 import io.github.opencubicchunks.cc_core.api.CubicConstants;
+import io.github.opencubicchunks.cubicchunks.config.CubicChunksConfig;
 import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
 import io.github.opencubicchunks.cubicchunks.server.level.CubeTrackingView;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicPlayerTracker;
@@ -275,7 +276,9 @@ public class CubeMap {
                 }
             }
         }
-        decorateCube(cube, RandomSource.create(cubeSeed(this.level.getSeed(), pos)));
+        if (CubicChunksConfig.get().enable3DVegetation()) {
+            decorateCube(cube, RandomSource.create(cubeSeed(this.level.getSeed(), pos)));
+        }
         cube.setStatus(CubeStatus.FULL);
         return cube;
     }

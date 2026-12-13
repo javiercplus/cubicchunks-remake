@@ -118,14 +118,14 @@ public final class CubicRenderSections {
     }
 
     public static void appendVisible(Frustum frustum, List<SectionRenderDispatcher.RenderSection> visible,
-                                     SectionPos camera, int viewDistance) {
-        if (SECTIONS.isEmpty() || camera == null) {
+                                     SectionPos camera, int horizontalDistance, int verticalDistance) {
+        if (SECTIONS.isEmpty() || camera == null || !io.github.opencubicchunks.cubicchunks.util.CubicRuntime.isCubicEnabled()) {
             return;
         }
         for (SectionRenderDispatcher.RenderSection section : SECTIONS.values()) {
             long node = section.getSectionNode();
             if (!CubicRenderMath.withinRenderDistance(camera.x(), camera.y(), camera.z(),
-                    SectionPos.x(node), SectionPos.y(node), SectionPos.z(node), viewDistance, viewDistance)) {
+                    SectionPos.x(node), SectionPos.y(node), SectionPos.z(node), horizontalDistance, verticalDistance)) {
                 continue;
             }
             if (!visible.contains(section) && frustum.isVisible(section.getBoundingBox())) {

@@ -1,19 +1,24 @@
 package io.github.opencubicchunks.cubicchunks;
 
+import io.github.opencubicchunks.cubicchunks.client.CubicChunksConfigScreen;
 import io.github.opencubicchunks.cubicchunks.client.CubicClientHooks;
+import io.github.opencubicchunks.cubicchunks.command.CubicCommand;
 import io.github.opencubicchunks.cubicchunks.client.CubicClientSmoke;
+import io.github.opencubicchunks.cubicchunks.config.CubicChunksConfig;
 import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
 import io.github.opencubicchunks.cubicchunks.platform.CubicPlatform;
 import io.github.opencubicchunks.cubicchunks.platform.ForgeCubicPlatform;
 import io.github.opencubicchunks.cubicchunks.platform.ForgeCubicNetworking;
 import io.github.opencubicchunks.cubicchunks.smoketest.CubicSmoke;
 import net.minecraft.server.MinecraftServer;
+import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.client.ConfigScreenHandler;
 import net.minecraftforge.fml.loading.FMLEnvironment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,14 +37,19 @@ public class CubicChunks {
 
     public CubicChunks(FMLJavaModLoadingContext context) {
         CubicPlatform.set(new ForgeCubicPlatform(context));
+        CubicChunksConfig.load(CubicPlatform.configDir());
         CubicNetworking.set(new ForgeCubicNetworking());
         CubicNetworking.register();
         LOGGER.info("CubicChunks platform: {} (config: {}, production: {})",
                 CubicPlatform.loaderName(), CubicPlatform.configDir(), CubicPlatform.get().isProduction());
 
+        RegisterCommandsEvent.BUS.addListener(event -> CubicCommand.register(event.getDispatcher()));
         TickEvent.ServerTickEvent.Post.BUS.addListener(this::onServerTick);
         if (FMLEnvironment.dist == Dist.CLIENT) {
             FMLClientSetupEvent.getBus(context.getModBusGroup()).addListener(event -> CubicClientHooks.install());
+            context.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
+                    () -> new ConfigScreenHandler.ConfigScreenFactory(
+                            (minecraft, parent) -> new CubicChunksConfigScreen(parent)));
             TickEvent.ClientTickEvent.Post.BUS.addListener(event -> CubicClientSmoke.onClientTick());
         }
         if (System.getenv("CUBICCHUNKS_SMOKE_TEST") != null) {

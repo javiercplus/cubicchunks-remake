@@ -24,7 +24,8 @@ public abstract class MixinSectionOcclusionGraph {
                                           CallbackInfo ci) {
         if (this.viewArea != null) {
             CubicRenderSections.appendVisible(frustum, visible, this.viewArea.getCameraSectionPos(),
-                    this.viewArea.getViewDistance());
+                    this.viewArea.getViewDistance(),
+                    io.github.opencubicchunks.cubicchunks.config.CubicChunksConfig.get().verticalRenderDistance());
         }
     }
 }
