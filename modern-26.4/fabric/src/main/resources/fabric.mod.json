@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "id": "cubichunks_remake",
+  "version": "${version}",
+  "name": "CubicChunks Re:Make",
+  "description": "Infinite vertical worlds for Minecraft 26.4. Cubic 16x16x16 chunks from Y=-infinity to Y=+infinity, deep ore veins, 3D underground structures (Ancient Cities, Strongholds, Mineshafts, Ruined Portals, Trial Chambers, Dungeons, Amethyst Geodes), real 3D lighting and 3D collisions, on the vanilla renderer (no Sodium required). Support & donations: https://ko-fi.com/javiercplus",
+  "authors": [
+    "JavierC"
+  ],
+  "contributors": [
+    "Barteks2x",
+    "Robinton",
+    "OpenCubicChunks"
+  ],
+  "contact": {
+    "homepage": "https://ko-fi.com/javiercplus",
+    "sources": "https://github.com/javiercplus/cubicchunks-remake",
+    "email": "franckey@javierc.online"
+  },
+  "license": "WTFPL",
+  "icon": "icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.opencubicchunks.cubicchunks.CubicChunksFabric"
+    ],
+    "client": [
+      "io.github.opencubicchunks.cubicchunks.client.CubicChunksFabricClient"
+    ],
+    "modmenu": [
+      "io.github.opencubicchunks.cubicchunks.fabric.client.CubicChunksModMenuIntegration"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "cubichunks_remake.mixins.json",
+      "environment": "*"
+    },
+    {
+      "config": "cubichunks_remake.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  }
+}

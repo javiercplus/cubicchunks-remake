@@ -1,6 +1,6 @@
 # CubicChunks Re:Make
 
-**Infinite vertical worlds for Minecraft 26.3 — on the vanilla renderer, no Sodium required.**
+**Infinite vertical worlds for Minecraft 26.3 and 26.4 — on the vanilla renderer, no Sodium required.**
 
 CubicChunks Re:Make replaces Minecraft's 16×256×16 columns with true **16×16×16 cubes**, so you can
 dig, build and explore from `Y = -∞` to `Y = +∞`. Everything is built on top of the vanilla renderer
@@ -48,12 +48,18 @@ Open the config screen (Mod Menu / Forge config) or edit the common config to:
 
 ## Repository layout
 
-- `modern/` — the current Minecraft 26.3 / Java 25 implementation.
+- `modern/` — the Minecraft 26.3 / Java 25 implementation.
   - `modern/common` — loader-agnostic core (`cc_core`).
   - `modern/game` — shared game logic (cubes, lighting, structures).
   - `modern/game-client` — shared client logic (rendering, prediction).
   - `modern/forge` — Forge 26.3 mod (`cubichunks_remake-26.3-2026.12.13.jar`).
   - `modern/fabric` — Fabric 26.3 mod (`cubichunks_remake-fabric-26.3-2026.12.13.jar`).
+- `modern-26.4/` — the Minecraft 26.4 / Java 25 implementation (same architecture as `modern/`).
+  - `modern-26.4/common` — loader-agnostic core (`cc_core`).
+  - `modern-26.4/game` — shared game logic (cubes, lighting, structures).
+  - `modern-26.4/game-client` — shared client logic (rendering, prediction).
+  - `modern-26.4/forge` — Forge 26.4 mod (`cubichunks_remake-26.4-2026.12.13.jar`).
+  - `modern-26.4/fabric` — Fabric 26.4 mod (`cubichunks_remake-fabric-26.4-2026.12.13.jar`).
 - `OLDCODE/` — the legacy Minecraft 1.12.2 sources, kept for historical reference only.
 
 ## Building
@@ -61,16 +67,22 @@ Open the config screen (Mod Menu / Forge config) or edit the common config to:
 Requires **Java 25**.
 
 ```bash
-# Forge
+# Forge (Minecraft 26.3)
 cd modern/forge && JAVA_HOME=/path/to/jdk-25 ./gradlew build
-# Fabric
+# Fabric (Minecraft 26.3)
 cd modern/fabric && JAVA_HOME=/path/to/jdk-25 ./gradlew build
+# Forge (Minecraft 26.4)
+cd modern-26.4/forge && JAVA_HOME=/path/to/jdk-25 ./gradlew build
+# Fabric (Minecraft 26.4)
+cd modern-26.4/fabric && JAVA_HOME=/path/to/jdk-25 ./gradlew build
 ```
 
 Output jars:
 
 - `modern/forge/build/libs/cubichunks_remake-26.3-2026.12.13.jar`
 - `modern/fabric/build/libs/cubichunks_remake-fabric-26.3-2026.12.13.jar`
+- `modern-26.4/forge/build/libs/cubichunks_remake-26.4-2026.12.13.jar`
+- `modern-26.4/fabric/build/libs/cubichunks_remake-fabric-26.4-2026.12.13.jar`
 
 ## Credits
 

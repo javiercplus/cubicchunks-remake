@@ -1,0 +1,96 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'maven-publish'
+}
+
+repositories {
+}
+
+// Shared, loader-agnostic cc_core sources (no Forge/Fabric/NeoForge imports).
+sourceSets.main.java.srcDir '../common/src/main/java'
+sourceSets.main.java.srcDir '../game/src/main/java'
+sourceSets.test.java.srcDir '../game/src/test/java'
+
+loom {
+    splitEnvironmentSourceSets()
+
+    mods {
+        "cubichunks_remake" {
+            sourceSet sourceSets.main
+            sourceSet sourceSets.client
+        }
+    }
+}
+
+sourceSets.client.java.srcDir '../game-client/src/main/java'
+
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+    // Fabric API for 26.3
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    // NightConfig is not provided by the Fabric loader; bundle it in the mod jar.
+    implementation 'com.electronwill.night-config:toml:3.7.4'
+    include 'com.electronwill.night-config:core:3.7.4'
+    include 'com.electronwill.night-config:toml:3.7.4'
+
+    // Dependencies of the shared cc_core sources.
+    compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+    compileOnly 'org.jetbrains:annotations:24.1.0'
+    compileOnly 'com.google.guava:guava:33.3.1-jre'
+    compileOnly 'it.unimi.dsi:fastutil:8.5.15'
+    compileOnly 'org.apache.logging.log4j:log4j-api:2.24.3'
+    compileOnly 'io.netty:netty-common:4.1.115.Final'
+
+    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.11.4'
+    testImplementation 'org.junit.jupiter:junit-jupiter-params:5.11.4'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.4'
+}
+
+processResources {
+    def version = project.version
+    inputs.property "version", version
+
+    filesMatching("fabric.mod.json") {
+        expand "version": version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 25
+}
+
+java {
+    withSourcesJar()
+
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+    // Bundle the WTFPL-BABE PUBLIC LICENSE (repo root) inside the mod jar.
+    from("${projectDir}/../../LICENSE")
+}
+
+publishing {
+    publications {
+        create("mavenJava", MavenPublication) {
+            from components.java
+        }
+    }
+}
+
+
+test {
+    useJUnitPlatform()
+}
+
+
+// ModMenu API stubs are compile-only; do not ship them.
+tasks.withType(Jar).configureEach {
+    exclude 'com/terraformersmc/modmenu/**'
+}
