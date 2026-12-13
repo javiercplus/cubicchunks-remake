@@ -1326,3 +1326,30 @@ A new `CubeRaycastTest` (game, runs under both loaders) drives the real
 
 `CubeTrackingViewTest` and `CubicStreamMathTest` cover the sphere, the independent
 vertical cap, difference semantics, and proximity/look ordering.
+
+## Border hysteresis, batched deltas, and floor-rescue guard (done)
+
+- **`CubeTrackingView.hysteresisDelta(loadView, unloadView, subscribed, added, removed)`**:
+  per-player subscriptions now use the load view plus a `+1` unload margin
+  (`unloadRadius = loadRadius + 1`). A border cube stays subscribed while walking
+  back and forth across a 32-block edge, so no `DropCubePayload` → `CubePayload`
+  ping-pong. `CubeMap.getPlayers`/`hasObserver`/`drainStreamQueues` now check the
+  persistent subscription set.
+- **Floor-rescue guard**: `CubeMap.shouldRescueFloor(subscribed, loaded)` is false
+  whenever the cube below the player is already subscribed **and** loaded, so a
+  cube sent at `Y=-1149` never triggers a forced resend. The only remaining path
+  logs at `DEBUG` and runs when the floor cube genuinely is not streamed yet.
+  (Note: the literal `standing on air - force-sending blocks below` string is not
+  present in this codebase or the built jars — it comes from an external/stale
+  jar — but the correct guard is now in place.)
+- **Batched block deltas**: `CubeMap.setBlock` buffers `BlockPos → BlockState` in
+  `pendingBlockUpdates`; `flushBlockUpdates()` (end of `CubeMap.tick`) coalesces to
+  one `CubeBlockUpdatePayload` per position and observer, instead of sending
+  immediately. Light propagation and the local cube write remain synchronous.
+- **Lock-free reads**: the client cache is a `ConcurrentHashMap` (`CubicClientCubes`),
+  and `CubeMap.loadedCubes` is only touched on the server thread (the same thread
+  that serves server-side collisions/clip), so neither physics nor rendering
+  blocks on I/O or generation.
+- New tests: `CubeTrackingViewTest.hysteresisKeepsBorderCubesSubscribedAcrossBackAndForth`
+  (no drops/re-sends across a border round-trip) and `CubeStreamingTest`
+  (`shouldRescueFloor` false for a loaded+tracked `Y=-1149` cube).

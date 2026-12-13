@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import org.junit.jupiter.api.Test;
 
 class CubeTrackingViewTest {
@@ -98,5 +99,40 @@ class CubeTrackingViewTest {
                     throw new AssertionError("unexpected removal " + pos);
                 });
         assertEquals(7, added.size(), "sphere of radius 1 lattice points");
+    }
+
+    @Test
+    void hysteresisKeepsBorderCubesSubscribedAcrossBackAndForth() {
+        // Flat (vertical 0) horizontal radius 1 keeps the arithmetic easy to reason about.
+        CubeTrackingView load0 = CubeTrackingView.of(0, 0, 0, 1, 0);
+        CubeTrackingView unload0 = CubeTrackingView.of(0, 0, 0, 2, 1);
+        LongOpenHashSet subscribed = new LongOpenHashSet();
+        List<CloPos> added = new ArrayList<>();
+        List<CloPos> removed = new ArrayList<>();
+
+        CubeTrackingView.hysteresisDelta(load0, unload0, subscribed, added::add, removed::add);
+        assertEquals(5, added.size()); // centre + 4 neighbours
+        assertEquals(0, removed.size());
+        int base = subscribed.size();
+
+        // Step +X: only the leading cubes are added; the trailing ones stay inside unload0.
+        added.clear();
+        removed.clear();
+        CubeTrackingView load1 = CubeTrackingView.of(1, 0, 0, 1, 0);
+        CubeTrackingView unload1 = CubeTrackingView.of(1, 0, 0, 2, 1);
+        CubeTrackingView.hysteresisDelta(load1, unload1, subscribed, added::add, removed::add);
+        assertEquals(3, added.size());
+        assertEquals(0, removed.size(), "stepping one cube must not drop the trailing edge");
+        int afterStep = subscribed.size();
+
+        // Step back -X: the cubes that just came into range are still within unload radius,
+        // so nothing is dropped and nothing is re-added (no churn).
+        added.clear();
+        removed.clear();
+        CubeTrackingView.hysteresisDelta(load0, unload0, subscribed, added::add, removed::add);
+        assertEquals(0, added.size(), "no re-send churn when stepping back");
+        assertEquals(0, removed.size(), "no premature DropCubePayload at the border");
+        assertEquals(afterStep, subscribed.size());
+        assertTrue(subscribed.size() >= base);
     }
 }

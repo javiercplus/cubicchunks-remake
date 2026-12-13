@@ -181,6 +181,7 @@ public class CubeMap {
                 iterator.remove();
             }
         }
+        this.flushBlockUpdates();
     }
 
     /**
@@ -270,15 +271,27 @@ public class CubeMap {
     private static final double FAST_VERTICAL_THRESHOLD = 0.35D;
     /** Per-player cubes waiting to be streamed, drained at a fixed per-tick budget. */
     private final Map<UUID, LongOpenHashSet> streamQueue = new HashMap<>();
+    /** Per-player subscribed cubes (with load/unload hysteresis). */
+    private final Map<UUID, LongOpenHashSet> subscribedCubes = new HashMap<>();
+    /** Block deltas produced this tick, flushed once per position at tick end. */
+    private final Map<BlockPos, BlockState> pendingBlockUpdates = new java.util.LinkedHashMap<>();
 
     private boolean hasObserver(CloPos pos, List<ServerPlayer> players) {
         for (ServerPlayer player : players) {
-            CubeTrackingView view = ((CubicPlayerTracker) player).cubicchunks$getCubeTrackingView();
-            if (view != null && view.contains(pos)) {
+            if (this.isSubscribed(player, pos)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** Whether {@code player} is currently subscribed to {@code pos} (with hysteresis). */
+    private boolean isSubscribed(ServerPlayer player, CloPos pos) {
+        if (player == null) {
+            return false;
+        }
+        LongOpenHashSet subscribed = this.subscribedCubes.get(player.getUUID());
+        return subscribed != null && subscribed.contains(pos.asLong());
     }
 
     /**
@@ -342,7 +355,7 @@ public class CubeMap {
                     break;
                 }
                 long key = pos.asLong();
-                if (view == null || !view.contains(pos)) {
+                if (view == null || !this.isSubscribed(player, pos)) {
                     queue.remove(key); // player moved away before it was sent
                     continue;
                 }
@@ -1040,11 +1053,44 @@ public class CubeMap {
                 && oldView.verticalDistance() == vertical) {
             return;
         }
+        // Load at (H, V); only unload once a cube leaves (H+1, V+1). This hysteresis keeps
+        // border cubes subscribed while walking back and forth across a 32-block edge.
+        CubeTrackingView unloadView = CubeTrackingView.of(center.getX(), center.getY(), center.getZ(),
+                horizontal + 1, vertical + 1);
+        LongOpenHashSet subscribed = this.subscribedCubes.computeIfAbsent(player.getUUID(),
+                uuid -> new LongOpenHashSet());
         List<CloPos> added = new ArrayList<>();
         List<CloPos> removed = new ArrayList<>();
-        CubeTrackingView.difference(oldView, newView, added::add, removed::add);
+        CubeTrackingView.hysteresisDelta(newView, unloadView, subscribed, added::add, removed::add);
         this.applyTrackingDelta(player, added, removed);
+        this.rescueFloorIfNeeded(player);
         ((CubicPlayerTracker) player).cubicchunks$setCubeTrackingView(newView);
+    }
+
+    /**
+     * Correctly-guarded floor safety net. It only does anything (at DEBUG level) when the
+     * cube directly below the player is neither subscribed nor loaded; a cube that is
+     * already sent at e.g. {@code Y=-1149} never triggers a forced resend.
+     */
+    private void rescueFloorIfNeeded(ServerPlayer player) {
+        CloPos below = this.cloPosForBlock(player.blockPosition().below());
+        boolean subscribed = this.isSubscribed(player, below);
+        boolean loaded = this.loadedCubes.containsKey(below.asLong());
+        if (!shouldRescueFloor(subscribed, loaded)) {
+            return;
+        }
+        LOGGER.debug("CubicChunks: floor cube {} below {} not streamed yet; queuing rescue",
+                below, player.getName().getString());
+        if (loaded) {
+            this.enqueueSend(player, below);
+        } else {
+            this.pendingGeneration.add(below.asLong());
+        }
+    }
+
+    /** Pure decision used by {@link #rescueFloorIfNeeded}; false when the floor is tracked. */
+    public static boolean shouldRescueFloor(boolean belowSubscribed, boolean belowLoaded) {
+        return !(belowSubscribed && belowLoaded);
     }
 
     public void applyTrackingDelta(ServerPlayer player, List<CloPos> added, List<CloPos> removed) {
@@ -1111,8 +1157,7 @@ public class CubeMap {
     public List<ServerPlayer> getPlayers(CloPos pos) {
         List<ServerPlayer> players = new ArrayList<>();
         for (ServerPlayer player : this.level.players()) {
-            CubeTrackingView view = ((CubicPlayerTracker) player).cubicchunks$getCubeTrackingView();
-            if (view != null && view.contains(pos)) {
+            if (this.isSubscribed(player, pos)) {
                 players.add(player);
             }
         }
@@ -1146,9 +1191,21 @@ public class CubeMap {
         cube.setBlockState(lx, ly, lz, state);
         if (oldState != state) {
             CubicLight.onBlockChanged(cube, lx, ly, lz, oldState, state, this::loadedCube);
+            this.pendingBlockUpdates.put(pos.immutable(), state);
         }
-        this.broadcastBlockUpdate(pos, state);
         return true;
+    }
+
+    /** Sends the coalesced block deltas (one packet per position + observer) at tick end. */
+    private void flushBlockUpdates() {
+        if (this.pendingBlockUpdates.isEmpty()) {
+            return;
+        }
+        Map<BlockPos, BlockState> batch = new java.util.LinkedHashMap<>(this.pendingBlockUpdates);
+        this.pendingBlockUpdates.clear();
+        for (Map.Entry<BlockPos, BlockState> entry : batch.entrySet()) {
+            this.broadcastBlockUpdate(entry.getKey(), entry.getValue());
+        }
     }
 
     /** @return the loaded cube for a key, or {@code null} (never generates on the server thread). */

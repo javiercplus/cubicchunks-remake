@@ -3,6 +3,8 @@ package io.github.opencubicchunks.cubicchunks.server.level;
 import java.util.function.Consumer;
 
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 
 /**
  * 3D analogue of vanilla {@code ChunkTrackingView} (which is 2D over
@@ -120,6 +122,30 @@ public final class CubeTrackingView {
             }
         }
         return count;
+    }
+
+    /**
+     * Applies load/unload hysteresis to a persistent subscription set: cubes inside
+     * {@code loadView} are added, and a cube is only removed once it leaves
+     * {@code unloadView} (which should be one unit larger). This prevents the
+     * drop-then-resend churn when stepping back and forth across a cube border.
+     */
+    public static void hysteresisDelta(CubeTrackingView loadView, CubeTrackingView unloadView,
+                                       LongOpenHashSet subscribed,
+                                       Consumer<CloPos> added, Consumer<CloPos> removed) {
+        loadView.forEach(pos -> {
+            if (subscribed.add(pos.asLong())) {
+                added.accept(pos);
+            }
+        });
+        LongIterator iterator = subscribed.iterator();
+        while (iterator.hasNext()) {
+            long key = iterator.nextLong();
+            if (!unloadView.contains(CloPos.fromLong(key))) {
+                iterator.remove();
+                removed.accept(CloPos.fromLong(key));
+            }
+        }
     }
 
     /**
