@@ -133,6 +133,22 @@ public abstract class MixinLevel {
         }
     }
 
+    /** Reports out-of-range cubic positions as loaded once their cube is present in memory. */
+    @Inject(method = "isLoaded", at = @At("HEAD"), cancellable = true)
+    private void cc_isLoaded(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        LevelCube clientCube = this.cc_clientCubeFor(pos);
+        if (clientCube != null) {
+            cir.setReturnValue(true);
+            return;
+        }
+        CubeMap map = this.cc_cubeMapFor(pos.getY());
+        if (map != null) {
+            int shift = CubicConstants.SIZE_BITS;
+            CloPos cloPos = CloPos.cube(pos.getX() >> shift, pos.getY() >> shift, pos.getZ() >> shift);
+            cir.setReturnValue(map.hasLoadedCube(cloPos));
+        }
+    }
+
     @Unique
     private LevelCube cc_clientCubeFor(BlockPos pos) {
         Object self = this;

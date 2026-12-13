@@ -3,9 +3,14 @@ package io.github.opencubicchunks.cubicchunks.world.level.cube;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
 
 import io.github.opencubicchunks.cc_core.api.CubicConstants;
@@ -18,6 +23,8 @@ import io.github.opencubicchunks.cubicchunks.server.level.CubicTicketType;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.storage.CubeRegionStorage;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerChunkCache;
@@ -54,6 +61,11 @@ public class CubeMap {
     private final Long2ObjectLinkedOpenHashMap<CubeHolder> visibleCubeMap = new Long2ObjectLinkedOpenHashMap<>();
     private final Long2ObjectLinkedOpenHashMap<CubeHolder> pendingCubeUnloads = new Long2ObjectLinkedOpenHashMap<>();
     private final Map<Long, LevelCube> loadedCubes = new HashMap<>();
+    /** Cubes a player is watching that are neither in memory nor on disk yet. */
+    private final LongOpenHashSet pendingGeneration = new LongOpenHashSet();
+    /** Cubes currently being generated off-thread, keyed by {@code CloPos.asLong()}. */
+    private final Map<Long, CompletableFuture<LevelCube>> inFlight = new HashMap<>();
+    private final ExecutorService generatorPool;
     private final CubeRegionStorage storage;
     private final CubicTicketStorage playerTickets = new CubicTicketStorage();
     private final int playerTrackingDistance;
@@ -66,6 +78,12 @@ public class CubeMap {
         this.factory = PalettedContainerFactory.create(level.registryAccess());
         this.storage = new CubeRegionStorage(storageDir);
         this.playerTrackingDistance = serverConfigCubeDistance();
+        int threads = Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
+        this.generatorPool = Executors.newFixedThreadPool(threads, runnable -> {
+            Thread thread = new Thread(runnable, "cubichunks-gen");
+            thread.setDaemon(true);
+            return thread;
+        });
     }
 
     private static int serverConfigCubeDistance() {
@@ -81,6 +99,22 @@ public class CubeMap {
             }
         }
         return 2;
+    }
+
+    /** Cubes generated per server tick, oriented to the nearest player. */
+    private static int generationBudget() {
+        String value = System.getProperty("cubicchunks.genBudget");
+        if (value == null) {
+            value = System.getenv("CUBICCHUNKS_GEN_BUDGET");
+        }
+        if (value != null) {
+            try {
+                return Math.max(1, Integer.parseInt(value));
+            } catch (NumberFormatException ignored) {
+                // fall through to default
+            }
+        }
+        return 4;
     }
 
     public int maxLevel() {
@@ -114,6 +148,7 @@ public class CubeMap {
             this.generateSpawnCubes();
             this.spawnCubesGenerated = true;
         }
+        this.processGenerationQueue();
         this.tickRandomBlocks();
         var iterator = this.pendingCubeUnloads.long2ObjectEntrySet().fastIterator();
         while (iterator.hasNext()) {
@@ -124,6 +159,118 @@ public class CubeMap {
                 iterator.remove();
             }
         }
+    }
+
+    /**
+     * Generates watched-but-missing cubes off the server thread, then installs and stream
+     * them on the server thread when ready. Prioritised by 3D distance to the nearest
+     * player so the ground underfoot / ceiling overhead appears first. This never blocks the
+     * server tick with biome/height generation (the previous synchronous version tripped the
+     * watchdog inside {@code getBaseColumn}).
+     */
+    private void processGenerationQueue() {
+        this.drainCompletedGeneration();
+        if (this.pendingGeneration.isEmpty()) {
+            return;
+        }
+        List<ServerPlayer> players = this.level.players();
+        if (players.isEmpty()) {
+            this.pendingGeneration.clear();
+            return;
+        }
+        LongArrayList candidates = new LongArrayList();
+        var iterator = this.pendingGeneration.iterator();
+        while (iterator.hasNext()) {
+            long key = iterator.nextLong();
+            if (!this.inFlight.containsKey(key) && this.hasObserver(CloPos.fromLong(key), players)) {
+                candidates.add(key);
+            } else {
+                iterator.remove();
+            }
+        }
+        if (candidates.isEmpty()) {
+            return;
+        }
+        candidates.sort(Comparator.comparingLong(key -> this.nearestPlayerDistanceSq(CloPos.fromLong(key), players)));
+        int capacity = Math.max(1, MAX_IN_FLIGHT - this.inFlight.size());
+        int limit = Math.min(capacity, candidates.size());
+        for (int i = 0; i < limit; i++) {
+            long key = candidates.getLong(i);
+            CloPos pos = CloPos.fromLong(key);
+            this.pendingGeneration.remove(key);
+            CompletableFuture<LevelCube> future = CompletableFuture.supplyAsync(
+                    () -> this.generateCube(pos, CubeStatus.FULL), this.generatorPool);
+            this.inFlight.put(key, future);
+        }
+    }
+
+    /** Installs finished background cubes and streams them to every observing player. */
+    private void drainCompletedGeneration() {
+        if (this.inFlight.isEmpty()) {
+            return;
+        }
+        Iterator<Map.Entry<Long, CompletableFuture<LevelCube>>> it = this.inFlight.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Long, CompletableFuture<LevelCube>> entry = it.next();
+            CompletableFuture<LevelCube> future = entry.getValue();
+            if (!future.isDone()) {
+                continue;
+            }
+            it.remove();
+            long key = entry.getKey();
+            CloPos pos = CloPos.fromLong(key);
+            LevelCube cube;
+            try {
+                cube = future.join();
+            } catch (RuntimeException e) {
+                LOGGER.error("Cube generation failed for {}", pos, e);
+                continue;
+            }
+            if (cube == null) {
+                continue;
+            }
+            this.loadedCubes.put(key, cube);
+            for (ServerPlayer player : this.getPlayers(pos)) {
+                this.sendCubeToPlayer(player, pos);
+            }
+            LOGGER.debug("CUBICCHUNKS_GEN installed cube {} for {} observer(s)", pos,
+                    this.getPlayers(pos).size());
+        }
+    }
+
+    private static final int MAX_IN_FLIGHT = 8;
+
+    private boolean hasObserver(CloPos pos, List<ServerPlayer> players) {
+        for (ServerPlayer player : players) {
+            CubeTrackingView view = ((CubicPlayerTracker) player).cubicchunks$getCubeTrackingView();
+            if (view != null && view.contains(pos)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private long nearestPlayerDistanceSq(CloPos pos, List<ServerPlayer> players) {
+        long best = Long.MAX_VALUE;
+        for (ServerPlayer player : players) {
+            CloPos playerCube = this.cloPosForBlock(player.blockPosition());
+            long dx = pos.getX() - playerCube.getX();
+            long dy = pos.getY() - playerCube.getY();
+            long dz = pos.getZ() - playerCube.getZ();
+            long d = dx * dx + dy * dy + dz * dz;
+            if (d < best) {
+                best = d;
+            }
+        }
+        return best;
+    }
+
+    public boolean hasLoadedCube(CloPos pos) {
+        return this.loadedCubes.containsKey(pos.asLong());
+    }
+
+    public int pendingGenerationCount() {
+        return this.pendingGeneration.size();
     }
 
     public void saveAll(boolean flush) {
@@ -272,7 +419,12 @@ public class CubeMap {
                         if (worldY >= maxY) {
                             continue;
                         } else if (worldY < minY) {
-                            state = worldY < 0 ? deepslate : defaultBlock;
+                            // Infinite sub-surface: deterministic 3D noise carves caves so the
+                            // underground stays interesting well below the vanilla floor.
+                            double cave = valueNoise3((originX + x) * 0.11D, worldY * 0.11D,
+                                    (originZ + z) * 0.11D, this.level.getSeed());
+                            state = cave > 0.70D ? Blocks.AIR.defaultBlockState()
+                                    : (worldY < 0 ? deepslate : defaultBlock);
                         } else {
                             state = column.getBlock(worldY);
                         }
@@ -306,6 +458,55 @@ public class CubeMap {
         h ^= (long) pos.getY() * 132897987541L;
         h ^= (long) pos.getZ() * 42317861L;
         return h;
+    }
+
+    /** Smooth deterministic 3D value noise in [0, 1); used to carve infinite caves. */
+    public static double valueNoise3(double x, double y, double z, long seed) {
+        int x0 = (int) Math.floor(x);
+        int y0 = (int) Math.floor(y);
+        int z0 = (int) Math.floor(z);
+        double fx = x - x0;
+        double fy = y - y0;
+        double fz = z - z0;
+        double c000 = hash3(x0, y0, z0, seed);
+        double c100 = hash3(x0 + 1, y0, z0, seed);
+        double c010 = hash3(x0, y0 + 1, z0, seed);
+        double c110 = hash3(x0 + 1, y0 + 1, z0, seed);
+        double c001 = hash3(x0, y0, z0 + 1, seed);
+        double c101 = hash3(x0 + 1, y0, z0 + 1, seed);
+        double c011 = hash3(x0, y0 + 1, z0 + 1, seed);
+        double c111 = hash3(x0 + 1, y0 + 1, z0 + 1, seed);
+        double sx = smooth(fx);
+        double sy = smooth(fy);
+        double sz = smooth(fz);
+        double x00 = lerp(c000, c100, sx);
+        double x10 = lerp(c010, c110, sx);
+        double x01 = lerp(c001, c101, sx);
+        double x11 = lerp(c011, c111, sx);
+        double y0v = lerp(x00, x10, sy);
+        double y1v = lerp(x01, x11, sy);
+        return lerp(y0v, y1v, sz);
+    }
+
+    private static double hash3(int x, int y, int z, long seed) {
+        long h = seed ^ 0x9E3779B97F4A7C15L;
+        h = h * 0xBF58476D1CE4E5B9L + (x & 0xFFFFFFFFL);
+        h = h * 0x94D049BB133111EBL + (y & 0xFFFFFFFFL);
+        h = h * 0xBF58476D1CE4E5B9L + (z & 0xFFFFFFFFL);
+        h ^= h >>> 30;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 27;
+        h *= 0x94D049BB133111EBL;
+        h ^= h >>> 31;
+        return (h >>> 11) * (1.0 / (double) (1L << 53));
+    }
+
+    private static double smooth(double t) {
+        return t * t * (3.0D - 2.0D * t);
+    }
+
+    private static double lerp(double a, double b, double t) {
+        return a + (b - a) * t;
     }
 
     /** Deterministic 3D vegetation pass; never writes outside the cube (no neighbor loads). */
@@ -467,8 +668,13 @@ public class CubeMap {
             this.playerTickets.addTicket(CubicTicketType.PLAYER, pos, 31);
             CubeHolder holder = this.getOrCreateHolder(pos.asLong());
             this.updateCubeScheduling(pos.asLong(), 31, holder, MAX_LEVEL);
-            this.getOrLoadCube(pos);
-            this.sendCubeToPlayer(player, pos);
+            if (this.getOrLoadCube(pos) != null) {
+                this.sendCubeToPlayer(player, pos);
+            } else {
+                // Not in memory or on disk: hand off to the tick-oriented generation queue so
+                // we never block the packet handler / server thread with noise generation.
+                this.pendingGeneration.add(pos.asLong());
+            }
         }
         for (CloPos pos : removed) {
             this.playerTickets.removeTicket(CubicTicketType.PLAYER, pos, 31);
