@@ -1,5 +1,6 @@
 package io.github.opencubicchunks.cubicchunks.mixin.core.common.world.level.chunk;
 
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -55,7 +56,7 @@ public abstract class MixinLevelChunk {
 
     @Unique
     private void cc$openBottom(Level level) {
-        if (!CubicRuntime.isCubicEnabled()) {
+        if (!CubicLevels.isCubicLevel(level)) {
             return;
         }
         int minY = level.getMinY();

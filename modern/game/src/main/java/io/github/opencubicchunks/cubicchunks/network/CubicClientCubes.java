@@ -109,6 +109,13 @@ public final class CubicClientCubes {
         return true;
     }
 
+    public static void notifyBlockUpdated(BlockPos pos) {
+        Listener current = listener;
+        if (current != null && pos != null) {
+            current.blockUpdated(pos.getX(), pos.getY(), pos.getZ());
+        }
+    }
+
     public static LevelCube get(long cloPos) {
         return CUBES.get(cloPos);
     }

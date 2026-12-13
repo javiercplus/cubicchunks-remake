@@ -95,4 +95,13 @@ public final class CubicRuntime {
     public static boolean suppressBelowWorld(double y) {
         return cubicEnabled && y >= (double) CUBIC_MIN_Y - VOID_MARGIN;
     }
+
+    /**
+     * Vertical threshold where void sky/fog darkness begins. In cubic Overworld mode this moves
+     * from vanilla's {@code -64} down to {@link #CUBIC_MIN_Y} so there is no black horizon cutoff
+     * when descending below {@code Y = -64}.
+     */
+    public static int voidHorizonY(boolean cubic, int vanillaMinY) {
+        return cubic ? CUBIC_MIN_Y : vanillaMinY;
+    }
 }

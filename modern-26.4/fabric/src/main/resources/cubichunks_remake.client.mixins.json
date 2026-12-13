@@ -14,7 +14,9 @@
     "core.common.client.MixinRenderSectionResortTransparencyTask",
     "core.common.client.MixinRenderRegionCache",
     "core.common.client.MixinOptionsScreen",
-    "core.common.client.MixinMultiPlayerGameMode"
+    "core.common.client.MixinMultiPlayerGameMode",
+    "core.common.client.MixinSkyRenderer",
+    "core.common.client.MixinFogRenderer"
   ],
   "injectors": {
     "defaultRequire": 1

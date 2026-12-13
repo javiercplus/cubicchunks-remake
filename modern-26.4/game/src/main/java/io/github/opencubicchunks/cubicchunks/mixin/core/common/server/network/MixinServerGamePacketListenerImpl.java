@@ -1,5 +1,6 @@
 package io.github.opencubicchunks.cubicchunks.mixin.core.common.server.network;
 
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubeMap;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicChunkMapHolder;
@@ -28,24 +29,24 @@ public abstract class MixinServerGamePacketListenerImpl {
     @Redirect(method = "handleUseItemOn",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;getMaxY()I"))
     private int cc_useItemOnMaxY(ServerLevel level) {
-        return CubicRuntime.isCubicEnabled() ? CubicRuntime.CUBIC_MAX_Y : level.getMaxY();
+        return CubicLevels.isCubicLevel(level) ? CubicRuntime.CUBIC_MAX_Y : level.getMaxY();
     }
 
     @Redirect(method = "handleUseItemOn",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;getMinY()I"))
     private int cc_useItemOnMinY(ServerLevel level) {
-        return CubicRuntime.isCubicEnabled() ? CubicRuntime.CUBIC_MIN_Y : level.getMinY();
+        return CubicLevels.isCubicLevel(level) ? CubicRuntime.CUBIC_MIN_Y : level.getMinY();
     }
 
     @Redirect(method = "handlePlayerAction",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;getMaxY()I"))
     private int cc_playerActionMaxY(ServerLevel level) {
-        return CubicRuntime.isCubicEnabled() ? CubicRuntime.CUBIC_MAX_Y : level.getMaxY();
+        return CubicLevels.isCubicLevel(level) ? CubicRuntime.CUBIC_MAX_Y : level.getMaxY();
     }
 
     @Inject(method = {"handlePlayerAction", "handleUseItemOn"}, at = @At("RETURN"))
     private void cc_flushBlockUpdates(CallbackInfo ci) {
-        if (!CubicRuntime.isCubicEnabled() || this.player == null) {
+        if (this.player == null || !CubicLevels.isCubicLevel(this.player.level())) {
             return;
         }
         CubeMap cubeMap = ((CubicChunkMapHolder) ((ServerChunkCache) this.player.level().getChunkSource()).chunkMap)
@@ -57,7 +58,7 @@ public abstract class MixinServerGamePacketListenerImpl {
 
     @Inject(method = "forceSendPlayerSupportBlocks", at = @At("HEAD"), cancellable = true)
     private void cc_forceSendPlayerSupportBlocks(CallbackInfo ci) {
-        if (!CubicRuntime.isCubicEnabled() || this.player == null) {
+        if (this.player == null || !CubicLevels.isCubicLevel(this.player.level())) {
             return;
         }
         ServerLevel level = this.player.level();

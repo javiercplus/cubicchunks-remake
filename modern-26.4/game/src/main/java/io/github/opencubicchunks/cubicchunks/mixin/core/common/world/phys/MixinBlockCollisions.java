@@ -1,6 +1,6 @@
 package io.github.opencubicchunks.cubicchunks.mixin.core.common.world.phys;
 
-import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.BlockCollisions;
@@ -30,7 +30,7 @@ public abstract class MixinBlockCollisions {
                     target = "Lnet/minecraft/world/level/BlockGetter;getBlockState(Lnet/minecraft/core/BlockPos;)"
                             + "Lnet/minecraft/world/level/block/state/BlockState;"))
     private BlockState cc_getBlockState(BlockGetter chunkGetter, BlockPos pos) {
-        if (this.collisionGetter instanceof Level level && CubicRuntime.isCubicEnabled()) {
+        if (this.collisionGetter instanceof Level level && CubicLevels.isCubicLevel(level)) {
             int y = pos.getY();
             if (y < level.getMinY() || y >= level.getMaxY()) {
                 return level.getBlockState(pos);

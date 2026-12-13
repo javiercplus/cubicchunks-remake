@@ -3,7 +3,7 @@ package io.github.opencubicchunks.cubicchunks.mixin.core.common.server.level;
 import java.nio.file.Path;
 import java.util.function.BooleanSupplier;
 
-import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubeMap;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicChunkMapHolder;
 import net.minecraft.server.level.ChunkMap;
@@ -29,12 +29,12 @@ public abstract class MixinChunkMap implements CubicChunkMapHolder {
 
     @Override
     public CubeMap cubicchunks$getCubeMap() {
-        return this.cc_getOrCreateCubeMap();
+        return CubicLevels.isCubicLevel(this.level) ? this.cc_getOrCreateCubeMap() : null;
     }
 
     @Inject(method = "tick(Ljava/util/function/BooleanSupplier;)V", at = @At("HEAD"))
     private void cc_tickCubeMap(BooleanSupplier hasTime, CallbackInfo ci) {
-        if (CubicRuntime.isCubicEnabled()) {
+        if (CubicLevels.isCubicLevel(this.level)) {
             this.cc_getOrCreateCubeMap().tick();
         }
     }
@@ -48,14 +48,14 @@ public abstract class MixinChunkMap implements CubicChunkMapHolder {
 
     @Inject(method = "move", at = @At("TAIL"))
     private void cc_movePlayer(ServerPlayer player, CallbackInfo ci) {
-        if (CubicRuntime.isCubicEnabled()) {
+        if (CubicLevels.isCubicLevel(this.level)) {
             this.cc_getOrCreateCubeMap().updatePlayerPosition(player);
         }
     }
 
     @Inject(method = "updatePlayerStatus", at = @At("TAIL"))
     private void cc_updatePlayerStatus(ServerPlayer player, boolean added, CallbackInfo ci) {
-        if (CubicRuntime.isCubicEnabled()) {
+        if (CubicLevels.isCubicLevel(this.level)) {
             this.cc_getOrCreateCubeMap().updatePlayerPosition(player);
         }
     }

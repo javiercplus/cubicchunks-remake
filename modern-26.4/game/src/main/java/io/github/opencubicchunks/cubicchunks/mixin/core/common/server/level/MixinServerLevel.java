@@ -1,6 +1,7 @@
 package io.github.opencubicchunks.cubicchunks.mixin.core.common.server.level;
 
 import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -23,10 +24,10 @@ public abstract class MixinServerLevel {
 
     @Inject(method = "destroyBlockProgress", at = @At("HEAD"), cancellable = true)
     private void cc_destroyBlockProgress(int breakerId, BlockPos pos, int progress, CallbackInfo ci) {
-        if (!CubicRuntime.isCubicEnabled() || CubicRuntime.fitsVanillaBlockPosPacking(pos.getY())) {
+        ServerLevel self = (ServerLevel) (Object) this;
+        if (!CubicLevels.isCubicLevel(self) || CubicRuntime.fitsVanillaBlockPosPacking(pos.getY())) {
             return;
         }
-        ServerLevel self = (ServerLevel) (Object) this;
         for (ServerPlayer player : self.players()) {
             // Mirror vanilla: the breaker sees its own locally predicted overlay.
             if (player.getId() != breakerId) {

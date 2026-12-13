@@ -2,6 +2,7 @@ package io.github.opencubicchunks.cubicchunks.mixin.core.common.client;
 
 import io.github.opencubicchunks.cc_core.api.CubicConstants;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicLight;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
@@ -25,7 +26,7 @@ public abstract class MixinRenderSectionRegion {
     @Shadow @Final private ClientLevel level;
 
     private boolean cc_outOfRange(int y) {
-        return y < this.level.getMinY() || y >= this.level.getMaxY();
+        return CubicLevels.isCubicLevel(this.level) && (y < this.level.getMinY() || y >= this.level.getMaxY());
     }
 
     private LevelCube cc_cube(BlockPos pos) {
@@ -64,9 +65,7 @@ public abstract class MixinRenderSectionRegion {
             return;
         }
         LevelCube cube = this.cc_cube(pos);
-        if (cube != null) {
-            cir.setReturnValue(cube.getBlockEntity(pos));
-        }
+        cir.setReturnValue(cube == null ? null : cube.getBlockEntity(pos));
     }
 
     public int getBrightness(LightLayer layer, BlockPos pos) {

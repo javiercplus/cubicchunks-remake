@@ -230,7 +230,9 @@ public final class CubicRenderSections {
 
     public static void appendVisible(Frustum frustum, List<SectionRenderDispatcher.RenderSection> visible,
                                      SectionPos camera, int horizontalDistance, int verticalDistance) {
-        if (SECTIONS.isEmpty() || camera == null || !io.github.opencubicchunks.cubicchunks.util.CubicRuntime.isCubicEnabled()) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (SECTIONS.isEmpty() || camera == null || minecraft == null
+                || !io.github.opencubicchunks.cubicchunks.util.CubicLevels.isCubicLevel(minecraft.level)) {
             return;
         }
         for (SectionRenderDispatcher.RenderSection section : SECTIONS.values()) {

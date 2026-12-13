@@ -2,10 +2,12 @@ package io.github.opencubicchunks.cubicchunks.mixin.core.common.world.level;
 
 import io.github.opencubicchunks.cc_core.api.CubicConstants;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.util.CubicLightMath;
 import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubeMap;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.CubeTickingBlockEntity;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicChunkMapHolder;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicLight;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
@@ -18,6 +20,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.BaseRailBlock;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -88,7 +92,12 @@ public abstract class MixinLevel {
         }
         LevelCube clientCube = this.cc_clientCubeFor(pos);
         if (clientCube != null) {
+            Level level = (Level) (Object) this;
+            blockEntity.setLevel(level);
+            blockEntity.clearRemoved();
             clientCube.setBlockEntity(blockEntity);
+            CubeTickingBlockEntity.register(level, clientCube, blockEntity);
+            CubicClientCubes.notifyBlockUpdated(pos);
             ci.cancel();
         }
     }
@@ -104,6 +113,7 @@ public abstract class MixinLevel {
         LevelCube clientCube = this.cc_clientCubeFor(pos);
         if (clientCube != null) {
             clientCube.removeBlockEntity(pos);
+            CubicClientCubes.notifyBlockUpdated(pos);
             ci.cancel();
         }
     }
@@ -111,16 +121,142 @@ public abstract class MixinLevel {
     @Inject(method = "setBlock", at = @At("HEAD"), cancellable = true)
     private void cc_setBlock(BlockPos pos, BlockState state, int flags, int recursionLeft,
                              CallbackInfoReturnable<Boolean> cir) {
+        Level level = (Level) (Object) this;
         CubeMap map = this.cc_cubeMapFor(pos.getY());
         if (map != null) {
-            cir.setReturnValue(map.setBlock(pos, state));
+            cir.setReturnValue(cc_setServerCubicBlock(level, map, pos, state, flags, recursionLeft));
             return;
         }
         LevelCube clientCube = this.cc_clientCubeFor(pos);
-        if (clientCube != null
-                && CubicClientCubes.setBlockLocal(pos.getX(), pos.getY(), pos.getZ(), state)) {
-            cir.setReturnValue(true);
+        if (clientCube != null) {
+            cir.setReturnValue(cc_setClientCubicBlock(level, clientCube, pos, state, flags, recursionLeft));
         }
+    }
+
+    @Unique
+    private static boolean cc_setServerCubicBlock(Level level, CubeMap map, BlockPos pos,
+                                                  BlockState newState, int flags, int recursionLeft) {
+        BlockState oldState = map.getBlockState(pos);
+        if (oldState == newState) {
+            return false;
+        }
+        map.setBlock(pos, newState);
+        boolean blockChanged = !oldState.is(newState.getBlock());
+        boolean movedByPiston = (flags & 64) != 0;
+        boolean allowSideEffects = (flags & 256) == 0;
+        if (blockChanged && oldState.hasBlockEntity() && !newState.shouldChangedStateKeepBlockEntity(oldState)) {
+            if (allowSideEffects) {
+                BlockEntity oldBe = level.getBlockEntity(pos);
+                if (oldBe != null) {
+                    oldBe.preRemoveSideEffects(pos, oldState);
+                }
+            }
+            level.removeBlockEntity(pos);
+        }
+        if ((blockChanged || newState.getBlock() instanceof BaseRailBlock)
+                && level instanceof ServerLevel serverLevel
+                && ((flags & 1) != 0 || movedByPiston)) {
+            oldState.affectNeighborsAfterRemoval(serverLevel, pos, movedByPiston);
+        }
+        if ((flags & 512) == 0 && map.getBlockState(pos).is(newState.getBlock())) {
+            newState.onPlace(level, pos, oldState, movedByPiston);
+        }
+        if (newState.hasBlockEntity() && map.getBlockState(pos).is(newState.getBlock())) {
+            BlockEntity existing = map.getBlockEntity(pos);
+            if (existing != null) {
+                if (!existing.isValidBlockState(newState)) {
+                    map.removeBlockEntity(pos);
+                    existing = null;
+                } else {
+                    existing.setBlockState(newState);
+                    LevelCube cube = map.getOrCreateCubeForBlock(pos);
+                    CubeTickingBlockEntity.register(level, cube, existing);
+                }
+            }
+            if (existing == null && newState.getBlock() instanceof EntityBlock entityBlock) {
+                BlockEntity created = entityBlock.newBlockEntity(pos, newState);
+                if (created != null) {
+                    level.setBlockEntity(created);
+                }
+            }
+        }
+        cc_notifyBlockChanged(level, pos, oldState, map.getBlockState(pos), newState, flags, recursionLeft);
+        return true;
+    }
+
+    @Unique
+    private static boolean cc_setClientCubicBlock(Level level, LevelCube clientCube, BlockPos pos,
+                                                  BlockState newState, int flags, int recursionLeft) {
+        BlockState oldState = clientCube.getBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ()));
+        if (oldState == newState) {
+            return false;
+        }
+        CubicClientCubes.setBlockLocal(pos.getX(), pos.getY(), pos.getZ(), newState);
+        boolean blockChanged = !oldState.is(newState.getBlock());
+        if (blockChanged && oldState.hasBlockEntity() && !newState.shouldChangedStateKeepBlockEntity(oldState)) {
+            level.removeBlockEntity(pos);
+        }
+        if (newState.hasBlockEntity()
+                && clientCube.getBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ()))
+                        .is(newState.getBlock())) {
+            BlockEntity existing = clientCube.getBlockEntity(pos);
+            if (existing != null) {
+                if (!existing.isValidBlockState(newState)) {
+                    clientCube.removeBlockEntity(pos);
+                    existing = null;
+                } else {
+                    existing.setBlockState(newState);
+                    CubeTickingBlockEntity.register(level, clientCube, existing);
+                }
+            }
+            if (existing == null && newState.getBlock() instanceof EntityBlock entityBlock) {
+                BlockEntity created = entityBlock.newBlockEntity(pos, newState);
+                if (created != null) {
+                    level.setBlockEntity(created);
+                }
+            }
+        }
+        BlockState current = clientCube.getBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ()));
+        if (current == newState) {
+            if ((flags & 1) != 0) {
+                level.updateNeighborsAt(pos, oldState.getBlock());
+            }
+            if ((flags & 16) == 0 && recursionLeft > 0) {
+                int shapeFlags = flags & -34;
+                oldState.updateIndirectNeighbourShapes(level, pos, shapeFlags, recursionLeft - 1);
+                newState.updateNeighbourShapes(level, pos, shapeFlags, recursionLeft - 1);
+                newState.updateIndirectNeighbourShapes(level, pos, shapeFlags, recursionLeft - 1);
+            }
+        }
+        return true;
+    }
+
+    @Unique
+    private static void cc_notifyBlockChanged(Level level, BlockPos pos, BlockState oldState,
+                                              BlockState current, BlockState newState,
+                                              int flags, int recursionLeft) {
+        if (current != newState) {
+            return;
+        }
+        if (oldState != current) {
+            level.setBlocksDirty(pos, oldState, current);
+        }
+        if ((flags & 2) != 0) {
+            level.sendBlockUpdated(pos, oldState, newState, flags);
+        }
+        if ((flags & 1) != 0) {
+            level.updateNeighborsAt(pos, oldState.getBlock());
+            if (newState.hasAnalogOutputSignal()) {
+                level.updateNeighbourForOutputSignal(pos, newState.getBlock());
+            }
+        }
+        if ((flags & 16) == 0 && recursionLeft > 0) {
+            int shapeFlags = flags & -34;
+            oldState.updateIndirectNeighbourShapes(level, pos, shapeFlags, recursionLeft - 1);
+            newState.updateNeighbourShapes(level, pos, shapeFlags, recursionLeft - 1);
+            newState.updateIndirectNeighbourShapes(level, pos, shapeFlags, recursionLeft - 1);
+        }
+        level.updatePOIOnBlockStateChange(pos, oldState, current);
     }
 
     /**
@@ -134,8 +270,18 @@ public abstract class MixinLevel {
      */
     @Inject(method = "isInWorldBounds", at = @At("HEAD"), cancellable = true)
     private void cc_isInWorldBounds(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
-        if (CubicRuntime.isCubicEnabled()) {
-            Level self = (Level) (Object) this;
+        Level self = (Level) (Object) this;
+        if (CubicLevels.isCubicLevel(self)) {
+            boolean inBounds = CubicRuntime.isInsideWorldHorizontal(pos.getX(), pos.getZ())
+                    && !CubicRuntime.isOutsideBuildHeight(pos.getY(), self.getMinY(), self.getMaxY());
+            cir.setReturnValue(inBounds);
+        }
+    }
+
+    @Inject(method = "isInValidBounds", at = @At("HEAD"), cancellable = true)
+    private void cc_isInValidBounds(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        Level self = (Level) (Object) this;
+        if (CubicLevels.isCubicLevel(self)) {
             boolean inBounds = CubicRuntime.isInsideWorldHorizontal(pos.getX(), pos.getZ())
                     && !CubicRuntime.isOutsideBuildHeight(pos.getY(), self.getMinY(), self.getMaxY());
             cir.setReturnValue(inBounds);
@@ -161,7 +307,7 @@ public abstract class MixinLevel {
     @Unique
     private LevelCube cc_clientCubeFor(BlockPos pos) {
         Object self = this;
-        if (!CubicRuntime.isCubicEnabled() || self instanceof ServerLevel) {
+        if (self instanceof ServerLevel || !CubicLevels.isCubicLevel((Level) self)) {
             return null;
         }
         Level level = (Level) self;
@@ -205,7 +351,7 @@ public abstract class MixinLevel {
      */
     public int getBrightness(LightLayer layer, BlockPos pos) {
         Level level = (Level) (Object) this;
-        if (CubicRuntime.isCubicEnabled()) {
+        if (CubicLevels.isCubicLevel(level)) {
             int y = pos.getY();
             if (y < level.getMinY() || y >= level.getMaxY()) {
                 LevelCube cube = this.cc_peekCubeFor(pos);
@@ -219,7 +365,7 @@ public abstract class MixinLevel {
 
     public int getRawBrightness(BlockPos pos, int ambientDarkening) {
         Level level = (Level) (Object) this;
-        if (CubicRuntime.isCubicEnabled()) {
+        if (CubicLevels.isCubicLevel(level)) {
             int y = pos.getY();
             if (y < level.getMinY() || y >= level.getMaxY()) {
                 int sky = this.getBrightness(LightLayer.SKY, pos);
@@ -233,7 +379,7 @@ public abstract class MixinLevel {
     /** Routes biome lookups outside the vanilla range to the stored cube biome. */
     public Holder<Biome> getBiome(BlockPos pos) {
         Level level = (Level) (Object) this;
-        if (CubicRuntime.isCubicEnabled()) {
+        if (CubicLevels.isCubicLevel(level)) {
             int y = pos.getY();
             if (y < level.getMinY() || y >= level.getMaxY()) {
                 LevelCube cube = this.cc_peekCubeFor(pos);
@@ -252,7 +398,7 @@ public abstract class MixinLevel {
     public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ) {
         Level level = (Level) (Object) this;
         int resolvedQuartY = quartY;
-        if (CubicRuntime.isCubicEnabled()) {
+        if (CubicLevels.isCubicLevel(level)) {
             int blockY = quartY << 2;
             if (blockY < level.getMinY() || blockY >= level.getMaxY()) {
                 int blockX = quartX << 2;
@@ -279,7 +425,7 @@ public abstract class MixinLevel {
     @Unique
     private CubeMap cc_cubeMapFor(int y) {
         Object self = this;
-        if (!CubicRuntime.isCubicEnabled() || !(self instanceof ServerLevel level)) {
+        if (!(self instanceof ServerLevel level) || !CubicLevels.isCubicLevel(level)) {
             return null;
         }
         if (y >= level.getMinY() && y < level.getMaxY()) {

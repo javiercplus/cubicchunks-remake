@@ -2,6 +2,7 @@ package io.github.opencubicchunks.cubicchunks.mixin.core.common.client;
 
 import io.github.opencubicchunks.cubicchunks.network.CubeUseItemOnPayload;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientNetworking;
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -34,8 +35,7 @@ public abstract class MixinMultiPlayerGameMode {
     )
     private void cc_sendUseItemOnPacket(ClientPacketListener connection, Packet<?> packet) {
         if (packet instanceof ServerboundUseItemOnPacket useItemOn
-                && this.minecraft.level != null
-                && CubicRuntime.isCubicEnabled()
+                && CubicLevels.isCubicLevel(this.minecraft.level)
                 && !CubicRuntime.fitsVanillaBlockPosPacking(useItemOn.hitResult().getBlockPos().getY())) {
             CubicClientNetworking.sendUseItemOn(CubeUseItemOnPayload.of(
                     useItemOn.hand(), useItemOn.hitResult(), useItemOn.sequence()));

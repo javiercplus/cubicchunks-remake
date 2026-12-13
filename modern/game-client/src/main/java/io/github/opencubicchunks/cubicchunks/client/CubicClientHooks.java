@@ -2,8 +2,11 @@ package io.github.opencubicchunks.cubicchunks.client;
 
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicRenderMath;
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.CubeTickingBlockEntity;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -85,8 +88,13 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
             return;
         }
         ClientLevel level = currentLevel();
-        if (level == null) {
+        if (!CubicLevels.isCubicLevel(level)) {
             return;
+        }
+        for (BlockEntity be : cube.getBlockEntities().values()) {
+            be.setLevel(level);
+            be.clearRemoved();
+            CubeTickingBlockEntity.register(level, cube, be);
         }
         CloPos pos = cube.getCloPos();
         int sectionX = pos.getX() * LevelCube.SECTIONS_PER_AXIS;
@@ -161,7 +169,7 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
             return;
         }
         ClientLevel level = currentLevel();
-        if (level == null) {
+        if (!CubicLevels.isCubicLevel(level)) {
             return;
         }
         int sx = SectionPos.blockToSectionCoord(x);

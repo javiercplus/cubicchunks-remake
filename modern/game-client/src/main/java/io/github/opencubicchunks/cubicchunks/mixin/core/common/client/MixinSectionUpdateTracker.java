@@ -2,6 +2,7 @@ package io.github.opencubicchunks.cubicchunks.mixin.core.common.client;
 
 import io.github.opencubicchunks.cubicchunks.client.CubicRenderSections;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicRenderMath;
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.SectionUpdateTracker;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -25,7 +26,7 @@ public abstract class MixinSectionUpdateTracker {
     @Inject(method = "setDirty", at = @At("HEAD"), cancellable = true)
     private void cc_setDirty(int x, int y, int z, boolean immediate, CallbackInfo ci) {
         ClientLevel level = Minecraft.getInstance().level;
-        if (level != null && CubicRenderMath.isOutsideVanillaSections(y,
+        if (CubicLevels.isCubicLevel(level) && CubicRenderMath.isOutsideVanillaSections(y,
                 level.getMinSectionY(), level.getMaxSectionY() + 1)) {
             CubicRenderSections.markDirty(x, y, z, false);
             ci.cancel();

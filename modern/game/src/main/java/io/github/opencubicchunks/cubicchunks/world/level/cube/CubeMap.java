@@ -23,6 +23,7 @@ import io.github.opencubicchunks.cubicchunks.server.level.CubeTrackingView;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicPlayerTracker;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicTicketStorage;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicTicketType;
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
 import io.github.opencubicchunks.cubicchunks.util.CubicSpawnMath;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
@@ -256,7 +257,9 @@ public class CubeMap {
             if (cube == null) {
                 continue;
             }
-            this.loadedCubes.putIfAbsent(key, cube);
+            if (this.loadedCubes.putIfAbsent(key, cube) == null) {
+                this.bindLoadedCubeBlockEntities(cube);
+            }
             for (ServerPlayer player : this.getPlayers(pos)) {
                 this.enqueueSend(player, pos);
             }
@@ -515,6 +518,7 @@ public class CubeMap {
             cube = this.generateCube(pos, CubeStatus.FULL);
         }
         this.loadedCubes.put(key, cube);
+        this.bindLoadedCubeBlockEntities(cube);
         return cube;
     }
 
@@ -531,6 +535,7 @@ public class CubeMap {
         }
         if (cube != null) {
             this.loadedCubes.put(key, cube);
+            this.bindLoadedCubeBlockEntities(cube);
         }
         return cube;
     }
@@ -932,7 +937,7 @@ public class CubeMap {
      * with entities.
      */
     private void tickNaturalSpawn() {
-        if (!CubicRuntime.isCubicEnabled()) {
+        if (!CubicLevels.isCubicLevel(this.level)) {
             return;
         }
         List<ServerPlayer> players = this.level.players();
@@ -1085,7 +1090,18 @@ public class CubeMap {
 
     public void setBlockEntity(BlockEntity blockEntity) {
         LevelCube cube = this.getOrCreateCubeForBlock(blockEntity.getBlockPos());
+        blockEntity.setLevel(this.level);
+        blockEntity.clearRemoved();
         cube.setBlockEntity(blockEntity);
+        CubeTickingBlockEntity.register(this.level, cube, blockEntity);
+    }
+
+    private void bindLoadedCubeBlockEntities(LevelCube cube) {
+        for (BlockEntity be : cube.getBlockEntities().values()) {
+            be.setLevel(this.level);
+            be.clearRemoved();
+            CubeTickingBlockEntity.register(this.level, cube, be);
+        }
     }
 
     public void removeBlockEntity(BlockPos pos) {
@@ -1360,6 +1376,7 @@ public class CubeMap {
         this.inFlight.remove(key);
         cube = this.createLightweightCube(pos);
         this.loadedCubes.put(key, cube);
+        this.bindLoadedCubeBlockEntities(cube);
         return cube;
     }
 

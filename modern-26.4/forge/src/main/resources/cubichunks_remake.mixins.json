@@ -16,6 +16,7 @@
     "core.common.server.network.MixinServerGamePacketListenerImpl",
     "core.common.world.level.MixinLevel",
     "core.common.world.level.chunk.MixinLevelChunk",
+    "core.common.world.level.portal.MixinPortalShape",
     "core.common.world.entity.MixinEntity",
     "core.common.world.entity.MixinLivingEntity",
     "core.common.world.phys.MixinBlockCollisions"
@@ -36,6 +37,8 @@
     "core.common.client.MixinRenderSectionResortTransparencyTask",
     "core.common.client.MixinRenderRegionCache",
     "core.common.client.MixinOptionsScreen",
-    "core.common.client.MixinMultiPlayerGameMode"
+    "core.common.client.MixinMultiPlayerGameMode",
+    "core.common.client.MixinSkyRenderer",
+    "core.common.client.MixinFogRenderer"
   ]
 }

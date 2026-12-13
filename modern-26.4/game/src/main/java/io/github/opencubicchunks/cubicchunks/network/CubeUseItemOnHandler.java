@@ -1,5 +1,6 @@
 package io.github.opencubicchunks.cubicchunks.network;
 
+import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubeMap;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicChunkMapHolder;
@@ -63,8 +64,9 @@ public final class CubeUseItemOnHandler {
         }
 
         player.resetLastActionTime();
-        int maxY = CubicRuntime.isCubicEnabled() ? CubicRuntime.CUBIC_MAX_Y : level.getMaxY();
-        int minY = CubicRuntime.isCubicEnabled() ? CubicRuntime.CUBIC_MIN_Y : level.getMinY();
+        boolean cubic = CubicLevels.isCubicLevel(level);
+        int maxY = cubic ? CubicRuntime.CUBIC_MAX_Y : level.getMaxY();
+        int minY = cubic ? CubicRuntime.CUBIC_MIN_Y : level.getMinY();
         if (pos.getY() > maxY) {
             player.sendBuildLimitMessage(true, maxY);
             return;
@@ -90,7 +92,7 @@ public final class CubeUseItemOnHandler {
             }
         }
 
-        if (CubicRuntime.isCubicEnabled()) {
+        if (cubic) {
             CubeMap cubeMap = ((CubicChunkMapHolder) ((ServerChunkCache) level.getChunkSource()).chunkMap)
                     .cubicchunks$getCubeMap();
             if (cubeMap != null) {
