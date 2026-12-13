@@ -115,22 +115,20 @@ public abstract class MixinLevel {
     }
 
     /**
-     * Overrides the {@code LevelHeightAccessor} default for {@code Level} only (not for
-     * chunk/section accessors) so that block interaction and build-height guards accept
-     * arbitrary Y while the world is cubic. Vanilla {@code [minY, maxY)} is kept when
-     * cubic mode is disabled.
+     * Cubic-mode {@code isInWorldBounds}: allow arbitrary Y within the horizontal limit.
+     *
+     * <p>We deliberately do NOT override {@code isOutsideBuildHeight}: Sodium (and other
+     * section-index-based renderers) call it to decide whether a section index is valid,
+     * and forcing it to {@code false} for out-of-range Y makes them index arrays with
+     * {@code getSectionIndexFromSectionY(y) == -1} (crash). Build-height bypass is applied
+     * only at the interaction entry points (packet redirects + this method).</p>
      */
-    public boolean isOutsideBuildHeight(int y) {
-        Level self = (Level) (Object) this;
-        return CubicRuntime.isOutsideBuildHeight(y, self.getMinY(), self.getMaxY());
-    }
-
     @Inject(method = "isInWorldBounds", at = @At("HEAD"), cancellable = true)
     private void cc_isInWorldBounds(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
         if (CubicRuntime.isCubicEnabled()) {
             Level self = (Level) (Object) this;
             boolean inBounds = CubicRuntime.isInsideWorldHorizontal(pos.getX(), pos.getZ())
-                    && !self.isOutsideBuildHeight(pos.getY());
+                    && !CubicRuntime.isOutsideBuildHeight(pos.getY(), self.getMinY(), self.getMaxY());
             cir.setReturnValue(inBounds);
         }
     }
