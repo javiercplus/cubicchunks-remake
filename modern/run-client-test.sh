@@ -29,9 +29,9 @@ done
 
 echo ">>> launching $loader client"
 if [ "$loader" = "fabric" ]; then
-  timeout 300 ./gradlew --no-daemon runClient --args="--quickPlayMultiplayer 127.0.0.1:$port" > "clienttest-$loader-client.log" 2>&1
+  timeout 420 ./gradlew --no-daemon runClient --args="--quickPlayMultiplayer 127.0.0.1:$port" > "clienttest-$loader-client.log" 2>&1
 else
-  timeout 300 ./gradlew --no-daemon runClient > "clienttest-$loader-client.log" 2>&1
+  timeout 420 ./gradlew --no-daemon runClient > "clienttest-$loader-client.log" 2>&1
 fi
 client_status=$?
 

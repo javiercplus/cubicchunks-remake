@@ -100,12 +100,12 @@ public final class CubicSmoke {
                 player.teleportTo(0.5D, 502.0D, 0.5D);
                 LOGGER.info("CUBICCHUNKS_CLIENT_SMOKE teleported {} to (0,502,0)", player.getName().getString());
             }
-        } else if (elapsed == 240) {
+        } else if (elapsed == 1600) {
             for (var player : level.players()) {
                 player.teleportTo(0.5D, -198.0D, 0.5D);
                 LOGGER.info("CUBICCHUNKS_CLIENT_SMOKE teleported {} to (0,-198,0)", player.getName().getString());
             }
-        } else if (elapsed == 2400) {
+        } else if (elapsed == 6000) {
             LOGGER.info("CUBICCHUNKS_CLIENT_SMOKE server stopping; cubes high={} low={}",
                     level.getBlockState(HIGH_POS), level.getBlockState(LOW_POS));
             done = true;

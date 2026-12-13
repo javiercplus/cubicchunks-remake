@@ -201,6 +201,23 @@ public class CubeMap {
         return cube;
     }
 
+    public LevelCube getOrLoadCube(CloPos pos) {
+        long key = pos.asLong();
+        LevelCube cube = this.loadedCubes.get(key);
+        if (cube != null) {
+            return cube;
+        }
+        try {
+            cube = this.storage.load(pos, this.factory, this.level.registryAccess());
+        } catch (IOException e) {
+            LOGGER.error("Failed to load cube {}", pos, e);
+        }
+        if (cube != null) {
+            this.loadedCubes.put(key, cube);
+        }
+        return cube;
+    }
+
     public LevelCube generateCube(CloPos pos, CubeStatus requestedStatus) {
         LevelCube cube = new LevelCube(pos, this.factory);
         ServerChunkCache chunkCache = (ServerChunkCache) this.level.getChunkSource();
@@ -450,7 +467,7 @@ public class CubeMap {
             this.playerTickets.addTicket(CubicTicketType.PLAYER, pos, 31);
             CubeHolder holder = this.getOrCreateHolder(pos.asLong());
             this.updateCubeScheduling(pos.asLong(), 31, holder, MAX_LEVEL);
-            this.getOrGenerateCube(pos);
+            this.getOrLoadCube(pos);
             this.sendCubeToPlayer(player, pos);
         }
         for (CloPos pos : removed) {

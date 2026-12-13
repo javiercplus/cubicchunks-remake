@@ -22,6 +22,9 @@
     ],
     "client": [
       "io.github.opencubicchunks.cubicchunks.client.CubicChunksFabricClient"
+    ],
+    "modmenu": [
+      "io.github.opencubicchunks.cubicchunks.fabric.client.CubicChunksModMenuIntegration"
     ]
   },
   "mixins": [
@@ -39,5 +42,8 @@
     "minecraft": "~26.3",
     "java": ">=25",
     "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
   }
 }

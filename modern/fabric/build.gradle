@@ -92,3 +92,9 @@ publishing {
 test {
     useJUnitPlatform()
 }
+
+
+// ModMenu API stubs are compile-only; do not ship them.
+tasks.withType(Jar).configureEach {
+    exclude 'com/terraformersmc/modmenu/**'
+}

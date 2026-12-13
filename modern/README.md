@@ -1167,3 +1167,33 @@ CUBICCHUNKS_CLIENT getBlockState(0,500,0)=void_air
   `ClientCommandRegistrationCallback` opens `CubicChunksConfigScreen`.
 - Forge: `RegisterClientCommandsEvent` registers the same client command, and
   the Mods screen "Config" button is wired through `ConfigScreenHandler`.
+
+## ModMenu integration + final screenshots (done)
+
+- ModMenu API is provided by a **compile-only stub** under
+  `modern/fabric/src/client/java/com/terraformersmc/modmenu/api/`; the stub
+  classes are excluded from every jar task (`com/terraformersmc/**`).
+- `CubicChunksModMenuIntegration` (Fabric client) returns
+  `parent -> new CubicChunksConfigScreen(parent)`; `fabric.mod.json` declares the
+  `modmenu` entrypoint and `suggests.modmenu`.
+- Tracking during player join now only **loads cubes from disk**
+  (`getOrLoadCube`) instead of generating noise on the server thread, which fixes
+  the dedicated-server watchdog kill during login.
+
+### Live screenshots (Fabric, `runClient` offline + dedicated server)
+
+```
+CUBICCHUNKS_CLIENT_HIGH y=500.4 block=gold_block highCubePresent=true compiledSections=52
+screenshot cubicchunks-y500.png: Saved screenshot as cubicchunks-y500.png
+CUBICCHUNKS_CLIENT_LOW y=-204.6 block=diamond_block lowCubePresent=true compiledSections=47
+screenshot cubicchunks-ym200.png: Saved screenshot as cubicchunks-ym200.png
+CUBICCHUNKS_CLIENT ... compiledSections=98 highCaptured=true lowCaptured=true
+```
+
+| File | Size | Dimensions | Non-black pixels |
+|---|---|---|---|
+| `modern/fabric/run/screenshots/cubicchunks-y500.png` | 122 KB | 854x480 | 98.7% |
+| `modern/fabric/run/screenshots/cubicchunks-ym200.png` | 40 KB | 854x480 | 9.0% (underground darkness) |
+
+The `-200` frame is naturally dark (no full 3D light engine yet) but not
+uniformly black. 0 `Mixin apply failed`, 0 render-tick exceptions.
