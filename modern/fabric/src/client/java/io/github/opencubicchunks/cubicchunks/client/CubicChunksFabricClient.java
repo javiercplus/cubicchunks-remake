@@ -4,6 +4,7 @@ import io.github.opencubicchunks.cubicchunks.network.CubeBlockUpdatePayload;
 import io.github.opencubicchunks.cubicchunks.network.CubeBlockDestructionPayload;
 import io.github.opencubicchunks.cubicchunks.network.CubePayload;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
+import io.github.opencubicchunks.cubicchunks.network.CubicClientNetworking;
 import io.github.opencubicchunks.cubicchunks.network.DropCubePayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -26,6 +27,7 @@ public class CubicChunksFabricClient implements ClientModInitializer {
                 (payload, context) -> CubicClientCubes.applyBlockUpdate(payload));
         ClientPlayNetworking.registerGlobalReceiver(CubeBlockDestructionPayload.TYPE,
                 (payload, context) -> CubicClientCubes.applyBlockDestruction(payload));
+        CubicClientNetworking.setUseItemOnSender(ClientPlayNetworking::send);
         CubicClientHooks.install();
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) ->
                 dispatcher.register(ClientCommands.literal("cubicchunks")

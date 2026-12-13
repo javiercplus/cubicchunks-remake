@@ -3,6 +3,8 @@ package io.github.opencubicchunks.cubicchunks.platform;
 import io.github.opencubicchunks.cubicchunks.network.CubeBlockUpdatePayload;
 import io.github.opencubicchunks.cubicchunks.network.CubeBlockDestructionPayload;
 import io.github.opencubicchunks.cubicchunks.network.CubePayload;
+import io.github.opencubicchunks.cubicchunks.network.CubeUseItemOnHandler;
+import io.github.opencubicchunks.cubicchunks.network.CubeUseItemOnPayload;
 import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
 import io.github.opencubicchunks.cubicchunks.network.DropCubePayload;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
@@ -21,6 +23,9 @@ public final class FabricCubicNetworking implements CubicNetworking.INetworking 
         PayloadTypeRegistry.clientboundPlay().register(DropCubePayload.TYPE, DropCubePayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(CubeBlockUpdatePayload.TYPE, CubeBlockUpdatePayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(CubeBlockDestructionPayload.TYPE, CubeBlockDestructionPayload.STREAM_CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(CubeUseItemOnPayload.TYPE, CubeUseItemOnPayload.STREAM_CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(CubeUseItemOnPayload.TYPE, (payload, context) ->
+                context.server().execute(() -> CubeUseItemOnHandler.handle(context.player(), payload)));
     }
 
     @Override

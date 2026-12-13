@@ -3,6 +3,8 @@ package io.github.opencubicchunks.cubicchunks;
 import io.github.opencubicchunks.cubicchunks.client.CubicChunksConfigScreen;
 import io.github.opencubicchunks.cubicchunks.client.CubicClientHooks;
 import io.github.opencubicchunks.cubicchunks.client.CubicClientSmoke;
+import io.github.opencubicchunks.cubicchunks.network.CubicClientNetworking;
+import io.github.opencubicchunks.cubicchunks.platform.ForgeCubicNetworking;
 import net.minecraft.commands.Commands;
 import net.minecraftforge.client.ConfigScreenHandler;
 import net.minecraftforge.client.event.RegisterClientCommandsEvent;
@@ -20,6 +22,7 @@ public final class CubicChunksClient {
     }
 
     public static void init(FMLJavaModLoadingContext context) {
+        CubicClientNetworking.setUseItemOnSender(ForgeCubicNetworking::sendUseItemOn);
         FMLClientSetupEvent.getBus(context.getModBusGroup()).addListener(event -> CubicClientHooks.install());
         context.registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class,
                 () -> new ConfigScreenHandler.ConfigScreenFactory(

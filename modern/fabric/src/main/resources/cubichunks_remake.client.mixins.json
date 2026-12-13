@@ -9,7 +9,8 @@
     "core.common.client.MixinSectionUpdateTracker",
     "core.common.client.MixinSectionOcclusionGraph",
     "core.common.client.MixinRenderSectionRegion",
-    "core.common.client.MixinOptionsScreen"
+    "core.common.client.MixinOptionsScreen",
+    "core.common.client.MixinMultiPlayerGameMode"
   ],
   "injectors": {
     "defaultRequire": 1

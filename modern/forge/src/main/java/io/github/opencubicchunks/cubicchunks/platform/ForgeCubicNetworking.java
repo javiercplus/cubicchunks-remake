@@ -3,6 +3,8 @@ package io.github.opencubicchunks.cubicchunks.platform;
 import io.github.opencubicchunks.cubicchunks.network.CubeBlockUpdatePayload;
 import io.github.opencubicchunks.cubicchunks.network.CubeBlockDestructionPayload;
 import io.github.opencubicchunks.cubicchunks.network.CubePayload;
+import io.github.opencubicchunks.cubicchunks.network.CubeUseItemOnHandler;
+import io.github.opencubicchunks.cubicchunks.network.CubeUseItemOnPayload;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
 import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
 import io.github.opencubicchunks.cubicchunks.network.DropCubePayload;
@@ -44,7 +46,18 @@ public final class ForgeCubicNetworking implements CubicNetworking.INetworking {
                     CubicClientCubes.applyBlockDestruction(payload);
                     context.setPacketHandled(true);
                 })
+                .serverbound()
+                .addMain(CubeUseItemOnPayload.TYPE, CubeUseItemOnPayload.STREAM_CODEC, (payload, context) -> {
+                    CubeUseItemOnHandler.handle(context.getSender(), payload);
+                    context.setPacketHandled(true);
+                })
                 .build();
+    }
+
+    public static void sendUseItemOn(CubeUseItemOnPayload payload) {
+        if (channel != null) {
+            channel.send(payload, PacketDistributor.SERVER.noArg());
+        }
     }
 
     @Override
