@@ -10,6 +10,8 @@
     "core.common.server.level.MixinLoadingChunkTracker",
     "core.common.server.level.MixinSimulationChunkTracker",
     "core.common.server.level.MixinTicketStorage",
+    "core.common.server.level.MixinChunkHolder",
+    "core.common.server.level.MixinServerChunkCache",
     "core.common.server.level.MixinChunkMap",
     "core.common.server.level.MixinServerPlayer",
     "core.common.server.level.MixinServerLevel",

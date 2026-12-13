@@ -1308,6 +1308,17 @@ public class CubeMap {
         return true;
     }
 
+    /** Queues a block update for an out-of-range position notified via {@code ServerLevel.sendBlockUpdated}. */
+    public void blockChanged(BlockPos pos) {
+        CloPos cloPos = this.cloPosForBlock(pos);
+        LevelCube cube = this.loadedCubes.get(cloPos.asLong());
+        if (cube == null) {
+            return;
+        }
+        BlockState state = cube.getBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ()));
+        this.pendingBlockUpdates.put(pos.immutable(), state);
+    }
+
     /** Sends the coalesced block deltas (one packet per position + observer) at tick end. */
     public void flushBlockUpdates() {
         if (this.pendingBlockUpdates.isEmpty()) {

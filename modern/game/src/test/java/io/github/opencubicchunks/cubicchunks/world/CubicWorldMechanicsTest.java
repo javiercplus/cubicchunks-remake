@@ -95,7 +95,11 @@ class CubicWorldMechanicsTest {
     @Test
     void doorsPortalsRedstoneAndBlockEntitiesRoundTripAtExtremeDepths() {
         int shift = CubicConstants.SIZE_BITS;
-        for (int baseY : new int[]{-303, -20_000_000}) {
+        for (int baseY : new int[]{-114, -302, -20_000_000}) {
+            // Outside vanilla 24-section ChunkHolder [-64, 320), but valid in cubic Overworld
+            assertTrue(CubicRuntime.isOutsideBuildHeight(baseY, -64, 320, false));
+            assertFalse(CubicRuntime.isOutsideBuildHeight(baseY, -64, 320, true));
+
             CloPos cloPos = CloPos.cube(0, baseY >> shift, 0);
             LevelCube cube = new LevelCube(cloPos, factory);
 
