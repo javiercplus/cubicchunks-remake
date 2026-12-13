@@ -91,6 +91,13 @@ public final class CubicChunksConfigScreen extends Screen {
             this.verticalDistanceField.setValue(Integer.toString(config.verticalRenderDistance()));
             this.addRenderableWidget(this.verticalDistanceField);
             row += 28;
+            this.addRenderableWidget(Button.builder(Component.literal("Next: Underground"),
+                    button -> {
+                        this.page = 1;
+                        this.rebuildWidgets();
+                    }).bounds(cx - 100, row, 200, 20).build());
+        } else if (this.page == 1) {
+            int row = top;
             this.addRenderableWidget(CycleButton.onOffBuilder(config.generateUndergroundStructures())
                     .create(cx - 100, row, 200, 20, Component.literal("Underground structures"),
                             (button, value) -> config.setGenerateUndergroundStructures(value)));
@@ -112,31 +119,38 @@ public final class CubicChunksConfigScreen extends Screen {
                     .create(cx - 100, row, 200, 20, Component.literal("Underground Ore Density"),
                             (button, value) -> config.setUndergroundOreDensity(value)));
             row += 28;
-            this.addRenderableWidget(Button.builder(Component.literal("Next: Terrain generation"),
+            this.addRenderableWidget(Button.builder(Component.literal("Back"),
                     button -> {
-                        this.page = 1;
+                        this.page = 0;
                         this.rebuildWidgets();
-                    }).bounds(cx - 100, row, 200, 20).build());
+                    }).bounds(cx - 100, row, 96, 20).build());
+            this.addRenderableWidget(Button.builder(Component.literal("Next: Terrain"),
+                    button -> {
+                        this.page = 2;
+                        this.rebuildWidgets();
+                    }).bounds(cx + 4, row, 96, 20).build());
         } else {
-            this.seaLevelField = new EditBox(this.font, cx - 100, top, 200, 20, Component.literal("Sea level"));
+            int row = top;
+            this.seaLevelField = new EditBox(this.font, cx - 100, row, 200, 20, Component.literal("Sea level"));
             this.seaLevelField.setMaxLength(6);
             this.seaLevelField.setValue(Integer.toString(config.seaLevel()));
             this.addRenderableWidget(this.seaLevelField);
-
-            this.terrainScaleField = new EditBox(this.font, cx - 100, top + 30, 200, 20,
+            row += 28;
+            this.terrainScaleField = new EditBox(this.font, cx - 100, row, 200, 20,
                     Component.literal("Terrain scale"));
             this.terrainScaleField.setMaxLength(6);
             this.terrainScaleField.setValue(Double.toString(config.terrainScale()));
             this.addRenderableWidget(this.terrainScaleField);
-
+            row += 28;
             this.addRenderableWidget(CycleButton.onOffBuilder(config.enable3DVegetation())
-                    .create(cx - 100, top + 60, 200, 20, Component.literal("3D vegetation"),
+                    .create(cx - 100, row, 200, 20, Component.literal("3D vegetation"),
                             (button, value) -> config.setEnable3DVegetation(value)));
-            this.addRenderableWidget(Button.builder(Component.literal("Back: General and rendering"),
+            row += 28;
+            this.addRenderableWidget(Button.builder(Component.literal("Back: Underground"),
                     button -> {
-                        this.page = 0;
+                        this.page = 1;
                         this.rebuildWidgets();
-                    }).bounds(cx - 100, top + 90, 200, 20).build());
+                    }).bounds(cx - 100, row, 200, 20).build());
         }
 
         this.addRenderableWidget(Button.builder(Component.literal("Save"), button -> this.saveAndClose())
