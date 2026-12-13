@@ -14,15 +14,36 @@ import org.slf4j.LoggerFactory;
 public final class CubicClientHooks implements CubicClientCubes.Listener {
     private static final Logger LOGGER = LoggerFactory.getLogger("cubicchunks-client");
     private static final CubicClientHooks INSTANCE = new CubicClientHooks();
+    /**
+     * Sodium replaces the vanilla render pipeline. Our parallel {@code CubicRenderSections}
+     * store is only meaningful for the vanilla {@code SectionRenderDispatcher}; using it
+     * alongside Sodium is pointless and risks touching Sodium's section arrays. When Sodium
+     * is present we still mark chunks dirty (so Sodium re-meshes in-range data) but skip our
+     * vanilla store. Full out-of-range meshing under Sodium needs a dedicated integration.
+     */
+    private static final boolean SODIUM = detectSodium();
     private static int dirtyRequests;
     private static ClientLevel lastLevel;
 
     private CubicClientHooks() {
     }
 
+    private static boolean detectSodium() {
+        try {
+            Class.forName("net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer");
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static boolean sodiumPresent() {
+        return SODIUM;
+    }
+
     public static void install() {
         CubicClientCubes.setListener(INSTANCE);
-        LOGGER.info("CubicChunks client hooks installed");
+        LOGGER.info("CubicChunks client hooks installed (sodium={})", SODIUM);
     }
 
     public static int dirtyRequests() {
@@ -32,7 +53,9 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
     private static ClientLevel currentLevel() {
         ClientLevel level = Minecraft.getInstance().level;
         if (level != lastLevel) {
-            CubicRenderSections.clearAll();
+            if (!SODIUM) {
+                CubicRenderSections.clearAll();
+            }
             lastLevel = level;
         }
         return level;
@@ -54,7 +77,7 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
             for (int sy = sectionY; sy < sectionY + LevelCube.SECTIONS_PER_AXIS; sy++) {
                 for (int sz = sectionZ; sz < sectionZ + LevelCube.SECTIONS_PER_AXIS; sz++) {
                     markDirty(level, sx, sy, sz);
-                    if (CubicRenderMath.isOutsideVanillaSections(sy,
+                    if (!SODIUM && CubicRenderMath.isOutsideVanillaSections(sy,
                             level.getMinSectionY(), level.getMaxSectionY() + 1)) {
                         CubicRenderSections.markDirty(sx, sy, sz, false);
                     }
@@ -69,7 +92,9 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
     public void cubeDropped(long cloPos) {
         ClientLevel level = currentLevel();
         CloPos pos = CloPos.fromLong(cloPos);
-        CubicRenderSections.unloadCube(pos);
+        if (!SODIUM) {
+            CubicRenderSections.unloadCube(pos);
+        }
         if (level == null) {
             return;
         }
@@ -87,7 +112,7 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
         int sy = SectionPos.blockToSectionCoord(y);
         int sz = SectionPos.blockToSectionCoord(z);
         markDirty(level, sx, sy, sz);
-        if (CubicRenderMath.isOutsideVanillaSections(sy,
+        if (!SODIUM && CubicRenderMath.isOutsideVanillaSections(sy,
                 level.getMinSectionY(), level.getMaxSectionY() + 1)) {
             boolean edge = CubicRenderMath.touchesSectionEdge(CubicRenderMath.localOf(x),
                     CubicRenderMath.localOf(y), CubicRenderMath.localOf(z));

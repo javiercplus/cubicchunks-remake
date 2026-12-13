@@ -232,7 +232,7 @@ public class CubeMap {
             if (cube == null) {
                 continue;
             }
-            this.loadedCubes.put(key, cube);
+            this.loadedCubes.putIfAbsent(key, cube);
             for (ServerPlayer player : this.getPlayers(pos)) {
                 this.sendCubeToPlayer(player, pos);
             }
@@ -752,12 +752,58 @@ public class CubeMap {
 
     public boolean setBlock(BlockPos pos, BlockState state) {
         CloPos cloPos = this.cloPosForBlock(pos);
-        LevelCube cube = this.getOrGenerateCube(cloPos);
+        LevelCube cube = this.getOrCreateCubeLightweight(cloPos);
         cube.setBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ()), state);
         for (ServerPlayer player : this.getPlayers(cloPos)) {
             CubicNetworking.sendBlockUpdate(player, pos, state);
         }
         return true;
+    }
+
+    /**
+     * Returns the cube for a block write without running 3D noise on the server thread.
+     * Loads from disk if present; otherwise installs a cheap base cube (deepslate below the
+     * vanilla floor, air above) so the placed block is persisted and broadcast in ~0ms.
+     * Any queued/in-flight generation for that cube is dropped so a worker cannot overwrite
+     * the player's edit.
+     */
+    private LevelCube getOrCreateCubeLightweight(CloPos pos) {
+        long key = pos.asLong();
+        LevelCube cube = this.loadedCubes.get(key);
+        if (cube != null) {
+            return cube;
+        }
+        cube = this.getOrLoadCube(pos);
+        if (cube != null) {
+            return cube;
+        }
+        this.pendingGeneration.remove(key);
+        this.inFlight.remove(key);
+        cube = this.createLightweightCube(pos);
+        this.loadedCubes.put(key, cube);
+        return cube;
+    }
+
+    private LevelCube createLightweightCube(CloPos pos) {
+        LevelCube cube = new LevelCube(pos, this.factory);
+        int minY = this.level.getMinY();
+        int originY = pos.getY() * LevelCube.SIZE;
+        BlockState fill = Blocks.DEEPSLATE.defaultBlockState();
+        int size = LevelCube.SIZE;
+        for (int sy = 0; sy < size; sy++) {
+            int worldY = originY + sy;
+            if (worldY >= minY) {
+                continue; // in-range is served by the vanilla column; above the range is air
+            }
+            for (int x = 0; x < size; x++) {
+                for (int z = 0; z < size; z++) {
+                    cube.getSection(x >> 4, sy >> 4, z >> 4)
+                            .setBlockState(x & 15, sy & 15, z & 15, fill);
+                }
+            }
+        }
+        cube.setStatus(CubeStatus.FULL);
+        return cube;
     }
 
     private static int local(int coord) {
