@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each module is its own Gradle build (its own wrapper), and forge/fabric
+        # pull in the shared sources from ../common, ../game and ../game-client.
+        module: [ common, forge, fabric ]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build and test ${{ matrix.module }}
+        working-directory: modern/${{ matrix.module }}
+        run: ./gradlew --no-daemon --stacktrace build
+
+      - name: Upload mod jars
+        if: matrix.module != 'common'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.module }}-jars
+          path: |
+            modern/${{ matrix.module }}/build/libs/*.jar
+            !modern/${{ matrix.module }}/build/libs/*-sources.jar
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,119 @@
+name: Release
+
+# Publishes a date-based release (tag vYYYY.MM.DD) at most once per day,
+# and only when there are new commits since the previous release tag.
+on:
+  push:
+    branches: [ master, main ]
+  schedule:
+    # Daily at 06:00 UTC (08:00/09:00 Europe/Madrid depending on DST).
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+# Never run two release builds at the same time.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & publish dated release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout (full history + tags)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether a release is needed
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          DATE="$(date -u +%Y.%m.%d)"        # e.g. 2026.12.13
+          TAG="v${DATE}"                     # e.g. v2026.12.13
+          VERSION="26.3-${DATE}"             # e.g. 26.3-2026.12.13
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+          # Already released today? Skip (one release per day).
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "Tag ${TAG} already exists - nothing to do."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Any commits since the most recent tag?
+          LAST_TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          if [ -n "${LAST_TAG}" ]; then
+            CHANGES="$(git rev-list "${LAST_TAG}..HEAD" --count)"
+          else
+            CHANGES="$(git rev-list HEAD --count)"
+          fi
+          echo "Commits since ${LAST_TAG:-<none>}: ${CHANGES}"
+
+          if [ "${CHANGES}" -le 0 ]; then
+            echo "No changes since last release - skipping."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK 25
+        if: steps.check.outputs.release == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle
+        if: steps.check.outputs.release == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Forge
+        if: steps.check.outputs.release == 'true'
+        working-directory: modern/forge
+        run: ./gradlew --no-daemon --stacktrace build -Pmod_version=${{ steps.check.outputs.version }}
+
+      - name: Build Fabric
+        if: steps.check.outputs.release == 'true'
+        working-directory: modern/fabric
+        run: ./gradlew --no-daemon --stacktrace build -Pversion=${{ steps.check.outputs.version }}
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.check.outputs.tag }}
+          name: CubicChunks Re:Make ${{ steps.check.outputs.version }}
+          body: |
+            **CubicChunks Re:Make ${{ steps.check.outputs.version }}** — automated dated release.
+
+            Infinite vertical worlds for Minecraft 26.3 / Java 25 (Forge + Fabric),
+            on the vanilla renderer (no Sodium required).
+
+            ### Files
+            - `cubichunks_remake-${{ steps.check.outputs.version }}.jar` — **Forge** 26.3
+            - `cubichunks_remake-fabric-${{ steps.check.outputs.version }}.jar` — **Fabric** 26.3
+
+            ### Requirements
+            - Minecraft **26.3**, Java **25**
+            - Forge **26.3-66.1.11+** or Fabric Loader **0.20.1+** with Fabric API **0.169.0+26.3**
+
+            ### Highlights
+            - Infinite vertical cubic world (Y = -∞ … +∞)
+            - Deep ore veins and 3D caves
+            - 3D underground structures: Ancient Cities, Strongholds, Mineshafts,
+              Ruined Portals, Trial Chambers, Dungeons, Amethyst Geodes, underground lakes
+            - Real 3D lighting (`CubicLight`) and 3D collisions/raycasting
+            - Vanilla renderer, compact paletted storage
+
+            Support & donations: https://ko-fi.com/javiercplus
+          files: |
+            modern/forge/build/libs/cubichunks_remake-${{ steps.check.outputs.version }}.jar
+            modern/fabric/build/libs/cubichunks_remake-fabric-${{ steps.check.outputs.version }}.jar
+          fail_on_unmatched_files: true
