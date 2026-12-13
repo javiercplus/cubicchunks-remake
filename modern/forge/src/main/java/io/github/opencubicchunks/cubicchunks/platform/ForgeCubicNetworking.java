@@ -1,0 +1,65 @@
+package io.github.opencubicchunks.cubicchunks.platform;
+
+import io.github.opencubicchunks.cubicchunks.network.CubeBlockUpdatePayload;
+import io.github.opencubicchunks.cubicchunks.network.CubePayload;
+import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
+import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
+import io.github.opencubicchunks.cubicchunks.network.DropCubePayload;
+import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.network.Channel;
+import net.minecraftforge.network.ChannelBuilder;
+import net.minecraftforge.network.PacketDistributor;
+
+/** Forge 26.3 payload channel for cubic cube streaming. */
+public final class ForgeCubicNetworking implements CubicNetworking.INetworking {
+    private static Channel<CustomPacketPayload> channel;
+
+    @Override
+    public void registerPayloads() {
+        channel = ChannelBuilder.named(Identifier.fromNamespaceAndPath("cubicchunks", "main"))
+                .networkProtocolVersion(1)
+                .payloadChannel()
+                .play()
+                .clientbound()
+                .add(CubePayload.TYPE, CubePayload.STREAM_CODEC, (payload, context) -> {
+                    CubicClientCubes.accept(payload);
+                    context.setPacketHandled(true);
+                })
+                .add(DropCubePayload.TYPE, DropCubePayload.STREAM_CODEC, (payload, context) -> {
+                    CubicClientCubes.drop(payload);
+                    context.setPacketHandled(true);
+                })
+                .add(CubeBlockUpdatePayload.TYPE, CubeBlockUpdatePayload.STREAM_CODEC, (payload, context) -> {
+                    CubicClientCubes.applyBlockUpdate(payload);
+                    context.setPacketHandled(true);
+                })
+                .build();
+    }
+
+    @Override
+    public void sendCube(ServerPlayer player, LevelCube cube) {
+        if (channel != null) {
+            channel.send(CubePayload.of(cube), PacketDistributor.PLAYER.with(player));
+        }
+    }
+
+    @Override
+    public void sendDrop(ServerPlayer player, CloPos pos) {
+        if (channel != null) {
+            channel.send(new DropCubePayload(pos.asLong()), PacketDistributor.PLAYER.with(player));
+        }
+    }
+
+    @Override
+    public void sendBlockUpdate(ServerPlayer player, BlockPos pos, BlockState state) {
+        if (channel != null) {
+            channel.send(new CubeBlockUpdatePayload(pos, state), PacketDistributor.PLAYER.with(player));
+        }
+    }
+}

@@ -1,0 +1,531 @@
+package io.github.opencubicchunks.cubicchunks.world.level.cube;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
+
+import io.github.opencubicchunks.cc_core.api.CubicConstants;
+import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
+import io.github.opencubicchunks.cubicchunks.server.level.CubeTrackingView;
+import io.github.opencubicchunks.cubicchunks.server.level.CubicPlayerTracker;
+import io.github.opencubicchunks.cubicchunks.server.level.CubicTicketStorage;
+import io.github.opencubicchunks.cubicchunks.server.level.CubicTicketType;
+import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.storage.CubeRegionStorage;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.NoiseColumn;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
+import net.minecraft.world.level.material.FluidState;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Minimal 3D cube lifecycle attached through {@code MixinChunkMap}. It is kept
+ * separate from the vanilla 2D ChunkMap so vanilla columns can still generate
+ * while cubic support is brought up incrementally.
+ */
+public class CubeMap {
+    public static final int MAX_LEVEL = 34;
+    private static final Logger LOGGER = LoggerFactory.getLogger("cubicchunks");
+
+    private final ServerLevel level;
+    private final PalettedContainerFactory factory;
+    private final Long2ObjectLinkedOpenHashMap<CubeHolder> updatingCubeMap = new Long2ObjectLinkedOpenHashMap<>();
+    private final Long2ObjectLinkedOpenHashMap<CubeHolder> visibleCubeMap = new Long2ObjectLinkedOpenHashMap<>();
+    private final Long2ObjectLinkedOpenHashMap<CubeHolder> pendingCubeUnloads = new Long2ObjectLinkedOpenHashMap<>();
+    private final Map<Long, LevelCube> loadedCubes = new HashMap<>();
+    private final CubeRegionStorage storage;
+    private final CubicTicketStorage playerTickets = new CubicTicketStorage();
+    private final int playerTrackingDistance;
+    private int trackedCubesSent;
+    private int trackedCubesDropped;
+    private boolean spawnCubesGenerated;
+
+    public CubeMap(ServerLevel level, Path storageDir) {
+        this.level = level;
+        this.factory = PalettedContainerFactory.create(level.registryAccess());
+        this.storage = new CubeRegionStorage(storageDir);
+        this.playerTrackingDistance = serverConfigCubeDistance();
+    }
+
+    private static int serverConfigCubeDistance() {
+        String value = System.getProperty("cubicchunks.cubeViewDistance");
+        if (value == null) {
+            value = System.getenv("CUBICCHUNKS_CUBE_VIEW_DISTANCE");
+        }
+        if (value != null) {
+            try {
+                return Math.max(1, Integer.parseInt(value));
+            } catch (NumberFormatException ignored) {
+                // fall through to default
+            }
+        }
+        return 2;
+    }
+
+    public int maxLevel() {
+        return MAX_LEVEL;
+    }
+
+    public CubeHolder getOrCreateHolder(long cloPos) {
+        CubeHolder holder = this.updatingCubeMap.get(cloPos);
+        return holder != null ? holder : new CubeHolder(cloPos, MAX_LEVEL);
+    }
+
+    public void updateCubeScheduling(long cloPos, int newLevel, CubeHolder holder, int oldLevel) {
+        if (newLevel <= MAX_LEVEL) {
+            if (holder == null) {
+                holder = new CubeHolder(cloPos, newLevel);
+            } else {
+                holder.setTicketLevel(newLevel);
+            }
+            this.updatingCubeMap.put(cloPos, holder);
+            this.visibleCubeMap.put(cloPos, holder);
+        } else if (holder != null) {
+            holder.setTicketLevel(newLevel);
+            this.pendingCubeUnloads.put(cloPos, holder);
+            this.updatingCubeMap.remove(cloPos);
+            this.visibleCubeMap.remove(cloPos);
+        }
+    }
+
+    public void tick() {
+        if (!this.spawnCubesGenerated) {
+            this.generateSpawnCubes();
+            this.spawnCubesGenerated = true;
+        }
+        this.tickRandomBlocks();
+        var iterator = this.pendingCubeUnloads.long2ObjectEntrySet().fastIterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            CubeHolder holder = entry.getValue();
+            if (holder.getTicketLevel() > MAX_LEVEL) {
+                holder.updateFutures(this, Runnable::run);
+                iterator.remove();
+            }
+        }
+    }
+
+    public void saveAll(boolean flush) {
+        for (LevelCube cube : this.loadedCubes.values()) {
+            try {
+                this.storage.save(cube, this.level.registryAccess());
+            } catch (IOException e) {
+                LOGGER.error("Failed to save cube {}", cube.getCloPos(), e);
+            }
+        }
+        LOGGER.info("CUBICCHUNKS_SMOKE saved {} cubes under {}", this.loadedCubes.size(), this.storage.root());
+    }
+
+    public void tickRandomBlocks() {
+        if (this.loadedCubes.isEmpty()) {
+            return;
+        }
+        RandomSource random = RandomSource.create(this.level.getSeed() ^ this.level.getGameTime());
+        for (LevelCube cube : this.loadedCubes.values()) {
+            if (this.playerTickets.getSimulationLevel(cube.getCloPos()) <= 31) {
+                this.randomTickCube(cube, random);
+            }
+        }
+    }
+
+    public void randomTickCube(LevelCube cube, RandomSource random) {
+        forEachRandomTickPosition(cube, random, 3, (pos, state) -> {
+            if (!state.isAir() && state.isRandomlyTicking()) {
+                state.randomTick(this.level, pos, random);
+            }
+        });
+    }
+
+    /** Testable 3D random-tick selector: emits world positions for arbitrary cube Y. */
+    public static void forEachRandomTickPosition(LevelCube cube, RandomSource random, int perSection,
+                                                 BiConsumer<BlockPos, BlockState> consumer) {
+        CloPos pos = cube.getCloPos();
+        int baseX = pos.getX() * LevelCube.SIZE;
+        int baseY = pos.getY() * LevelCube.SIZE;
+        int baseZ = pos.getZ() * LevelCube.SIZE;
+        int sections = LevelCube.SECTIONS_PER_AXIS;
+        for (int sy = 0; sy < sections; sy++) {
+            for (int sz = 0; sz < sections; sz++) {
+                for (int sx = 0; sx < sections; sx++) {
+                    for (int i = 0; i < perSection; i++) {
+                        int lx = random.nextInt(16);
+                        int ly = random.nextInt(16);
+                        int lz = random.nextInt(16);
+                        int cx = sx * 16 + lx;
+                        int cy = sy * 16 + ly;
+                        int cz = sz * 16 + lz;
+                        consumer.accept(new BlockPos(baseX + cx, baseY + cy, baseZ + cz),
+                                cube.getBlockState(cx, cy, cz));
+                    }
+                }
+            }
+        }
+    }
+
+    public LevelCube getOrGenerateCube(CloPos pos) {
+        long key = pos.asLong();
+        LevelCube cube = this.loadedCubes.get(key);
+        if (cube != null) {
+            return cube;
+        }
+        try {
+            cube = this.storage.load(pos, this.factory, this.level.registryAccess());
+        } catch (IOException e) {
+            LOGGER.error("Failed to load cube {}", pos, e);
+        }
+        if (cube == null) {
+            cube = this.generateCube(pos, CubeStatus.FULL);
+        }
+        this.loadedCubes.put(key, cube);
+        return cube;
+    }
+
+    public LevelCube generateCube(CloPos pos, CubeStatus requestedStatus) {
+        LevelCube cube = new LevelCube(pos, this.factory);
+        ServerChunkCache chunkCache = (ServerChunkCache) this.level.getChunkSource();
+        ChunkGenerator generator = chunkCache.getGenerator();
+        RandomState randomState = chunkCache.randomState();
+        BiomeResolver biomeResolver = generator.getBiomeSource()
+                .createResolver(randomState.createClimateSampler(SamplerContext.EMPTY_UNCACHED));
+        int minY = this.level.getMinY();
+        int maxY = this.level.getMaxY();
+        BlockState defaultBlock = Blocks.STONE.defaultBlockState();
+        if (generator instanceof NoiseBasedChunkGenerator noiseGenerator) {
+            defaultBlock = noiseGenerator.generatorSettings().value().defaultBlock();
+        }
+        BlockState deepslate = Blocks.DEEPSLATE.defaultBlockState();
+        int originX = pos.getX() * LevelCube.SIZE;
+        int originY = pos.getY() * LevelCube.SIZE;
+        int originZ = pos.getZ() * LevelCube.SIZE;
+
+        // Biomes: one climate sample per 4x4x4 biome cell of each section.
+        for (int bx = 0; bx < LevelCube.SIZE; bx += 4) {
+            for (int by = 0; by < LevelCube.SIZE; by += 4) {
+                for (int bz = 0; bz < LevelCube.SIZE; bz += 4) {
+                    int quartX = (originX + bx) >> 2;
+                    int quartY = (originY + by) >> 2;
+                    int quartZ = (originZ + bz) >> 2;
+                    cube.setNoiseBiome(bx, by, bz, biomeResolver.getNoiseBiome(quartX, quartY, quartZ));
+                }
+            }
+        }
+
+        // Terrain: reuse the vanilla column generator inside the build range and
+        // extend deterministically below/above it (deepslate/stone below, air above).
+        // Surface strata (grass/dirt/sand) are derived from the topmost solid block
+        // of each column so the result looks natural even beyond the vanilla range.
+        int seaLevel = generator.getSeaLevel();
+        BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
+        BlockState dirt = Blocks.DIRT.defaultBlockState();
+        BlockState sand = Blocks.SAND.defaultBlockState();
+        boolean fullyAbove = originY >= maxY;
+        boolean fullyBelow = originY + LevelCube.SIZE <= minY;
+        if (!fullyAbove) {
+            for (int x = 0; x < LevelCube.SIZE; x++) {
+                for (int z = 0; z < LevelCube.SIZE; z++) {
+                    NoiseColumn column = fullyBelow
+                            ? null
+                            : generator.getBaseColumn(originX + x, originZ + z, this.level, randomState);
+                    int surfaceY = column == null ? Integer.MIN_VALUE : findSurface(column, minY, maxY);
+                    boolean underwater = surfaceY < seaLevel - 1;
+                    for (int y = 0; y < LevelCube.SIZE; y++) {
+                        int worldY = originY + y;
+                        BlockState state;
+                        if (worldY >= maxY) {
+                            continue;
+                        } else if (worldY < minY) {
+                            state = worldY < 0 ? deepslate : defaultBlock;
+                        } else {
+                            state = column.getBlock(worldY);
+                        }
+                        if (!state.isAir() && state.getFluidState().isEmpty()) {
+                            int depth = surfaceY - worldY;
+                            if (depth == 0) {
+                                state = underwater ? sand : grass;
+                            } else if (depth > 0 && depth <= 3) {
+                                state = underwater ? sand : dirt;
+                            } else if (worldY < 0) {
+                                state = deepslate;
+                            }
+                        }
+                        if (!state.isAir()) {
+                            cube.setBlockState(x, y, z, state);
+                        }
+                    }
+                }
+            }
+        }
+        decorateCube(cube, RandomSource.create(cubeSeed(this.level.getSeed(), pos)));
+        cube.setStatus(CubeStatus.FULL);
+        return cube;
+    }
+
+    public static long cubeSeed(long worldSeed, CloPos pos) {
+        long h = worldSeed;
+        h ^= (long) pos.getX() * 341873128712L;
+        h ^= (long) pos.getY() * 132897987541L;
+        h ^= (long) pos.getZ() * 42317861L;
+        return h;
+    }
+
+    /** Deterministic 3D vegetation pass; never writes outside the cube (no neighbor loads). */
+    public static void decorateCube(LevelCube cube, RandomSource random) {
+        int max = LevelCube.SIZE - 1;
+        for (int x = 0; x < LevelCube.SIZE; x++) {
+            for (int z = 0; z < LevelCube.SIZE; z++) {
+                int top = -1;
+                BlockState topState = null;
+                for (int y = max; y >= 0; y--) {
+                    BlockState state = cube.getBlockState(x, y, z);
+                    if (!state.isAir()) {
+                        top = y;
+                        topState = state;
+                        break;
+                    }
+                }
+                if (top < 0 || top + 1 > max || !cube.getBlockState(x, top + 1, z).isAir()) {
+                    continue;
+                }
+                if (topState.is(Blocks.GRASS_BLOCK)) {
+                    double roll = random.nextDouble();
+                    if (roll < 0.20D) {
+                        cube.setBlockState(x, top + 1, z, Blocks.SHORT_GRASS.defaultBlockState());
+                    } else if (roll < 0.24D) {
+                        cube.setBlockState(x, top + 1, z,
+                                (random.nextBoolean() ? Blocks.DANDELION : Blocks.POPPY).defaultBlockState());
+                    } else if (roll < 0.255D) {
+                        placeSmallTree(cube, x, top + 1, z, random);
+                    }
+                } else if (top < 8 && (topState.is(Blocks.DIRT) || topState.is(Blocks.STONE))
+                        && random.nextDouble() < 0.02D) {
+                    cube.setBlockState(x, top + 1, z, Blocks.BROWN_MUSHROOM.defaultBlockState());
+                }
+            }
+        }
+    }
+
+    private static void placeSmallTree(LevelCube cube, int x, int baseY, int z, RandomSource random) {
+        int height = 3 + random.nextInt(2);
+        int max = LevelCube.SIZE - 1;
+        if (baseY + height > max) {
+            return;
+        }
+        BlockState log = Blocks.OAK_LOG.defaultBlockState();
+        BlockState leaves = Blocks.OAK_LEAVES.defaultBlockState();
+        for (int y = baseY; y < baseY + height; y++) {
+            cube.setBlockState(x, y, z, log);
+        }
+        int crownY = baseY + height;
+        for (int dy = 0; dy <= 1 && crownY + dy <= max; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    if (Math.abs(dx) == 2 && Math.abs(dz) == 2) {
+                        continue;
+                    }
+                    int px = x + dx;
+                    int pz = z + dz;
+                    if (px < 0 || px > max || pz < 0 || pz > max) {
+                        continue;
+                    }
+                    if (cube.getBlockState(px, crownY + dy, pz).isAir()) {
+                        cube.setBlockState(px, crownY + dy, pz, leaves);
+                    }
+                }
+            }
+        }
+    }
+
+    private static int findSurface(NoiseColumn column, int minY, int maxY) {
+        for (int y = maxY - 1; y >= minY; y--) {
+            BlockState state = column.getBlock(y);
+            if (!state.isAir() && state.getFluidState().isEmpty()) {
+                return y;
+            }
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private void generateSpawnCubes() {
+        CloPos center = CloPos.cube(0, 2, 0); // block Y 64 with 32³ cubes
+        int generated = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                CloPos pos = CloPos.cube(center.getX() + dx, center.getY(), center.getZ() + dz);
+                CubeHolder holder = this.getOrCreateHolder(pos.asLong());
+                this.updateCubeScheduling(pos.asLong(), 0, holder, MAX_LEVEL);
+                this.getOrGenerateCube(pos);
+                holder.getOrScheduleFuture(CubeStatus.FULL, this);
+                generated++;
+            }
+        }
+        LOGGER.info("CUBICCHUNKS_SMOKE generated {} spawn cubes around {} in level {}",
+                generated, center, this.level.dimension().identifier());
+    }
+
+    public int loadedCubeCount() {
+        return this.visibleCubeMap.size();
+    }
+
+    public LevelCube getOrCreateCubeForBlock(BlockPos pos) {
+        int shift = io.github.opencubicchunks.cc_core.api.CubicConstants.SIZE_BITS;
+        return this.getOrGenerateCube(CloPos.cube(pos.getX() >> shift, pos.getY() >> shift, pos.getZ() >> shift));
+    }
+
+    public BlockEntity getBlockEntity(BlockPos pos) {
+        LevelCube cube = this.getOrCreateCubeForBlock(pos);
+        return cube.getBlockEntity(pos);
+    }
+
+    public void setBlockEntity(BlockEntity blockEntity) {
+        LevelCube cube = this.getOrCreateCubeForBlock(blockEntity.getBlockPos());
+        cube.setBlockEntity(blockEntity);
+    }
+
+    public void removeBlockEntity(BlockPos pos) {
+        LevelCube cube = this.getOrCreateCubeForBlock(pos);
+        cube.removeBlockEntity(pos);
+    }
+
+    public BlockState getBlockState(BlockPos pos) {
+        LevelCube cube = this.getOrCreateCubeForBlock(pos);
+        return cube.getBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ()));
+    }
+
+    public PalettedContainerFactory getFactory() {
+        return this.factory;
+    }
+
+    public Holder<Biome> getBiome(BlockPos pos) {
+        LevelCube cube = this.getOrCreateCubeForBlock(pos);
+        return cube.getBiomeAt(local(pos.getX()), local(pos.getY()), local(pos.getZ()));
+    }
+
+    public CloPos cloPosForBlock(BlockPos pos) {
+        int shift = CubicConstants.SIZE_BITS;
+        return CloPos.cube(pos.getX() >> shift, pos.getY() >> shift, pos.getZ() >> shift);
+    }
+
+    public void updatePlayerPosition(ServerPlayer player) {
+        CloPos center = this.cloPosForBlock(player.blockPosition());
+        CubicPlayerTracker tracker = (CubicPlayerTracker) player;
+        CubeTrackingView oldView = tracker.cubicchunks$getCubeTrackingView();
+        CubeTrackingView newView = CubeTrackingView.of(center, this.playerTrackingDistance);
+        if (oldView != null && oldView.centerX() == center.getX() && oldView.centerY() == center.getY()
+                && oldView.centerZ() == center.getZ()
+                && oldView.horizontalDistance() == this.playerTrackingDistance) {
+            return;
+        }
+        List<CloPos> added = new ArrayList<>();
+        List<CloPos> removed = new ArrayList<>();
+        CubeTrackingView.difference(oldView, newView, added::add, removed::add);
+        this.applyTrackingDelta(player, added, removed);
+        tracker.cubicchunks$setCubeTrackingView(newView);
+    }
+
+    public void applyTrackingDelta(ServerPlayer player, List<CloPos> added, List<CloPos> removed) {
+        for (CloPos pos : added) {
+            this.playerTickets.addTicket(CubicTicketType.PLAYER, pos, 31);
+            CubeHolder holder = this.getOrCreateHolder(pos.asLong());
+            this.updateCubeScheduling(pos.asLong(), 31, holder, MAX_LEVEL);
+            this.getOrGenerateCube(pos);
+            this.sendCubeToPlayer(player, pos);
+        }
+        for (CloPos pos : removed) {
+            this.playerTickets.removeTicket(CubicTicketType.PLAYER, pos, 31);
+            CubeHolder holder = this.updatingCubeMap.get(pos.asLong());
+            this.updateCubeScheduling(pos.asLong(), MAX_LEVEL + 1, holder, 31);
+            this.dropCubeFromPlayer(player, pos);
+        }
+    }
+
+    public void sendCubeToPlayer(ServerPlayer player, CloPos pos) {
+        this.trackedCubesSent++;
+        if (player != null) {
+            LevelCube cube = this.loadedCubes.get(pos.asLong());
+            if (cube != null) {
+                CubicNetworking.sendCube(player, cube);
+            }
+        }
+    }
+
+    public void dropCubeFromPlayer(ServerPlayer player, CloPos pos) {
+        this.trackedCubesDropped++;
+        if (player != null) {
+            CubicNetworking.sendDrop(player, pos);
+        }
+    }
+
+    public int trackedCubesSent() {
+        return this.trackedCubesSent;
+    }
+
+    public int trackedCubesDropped() {
+        return this.trackedCubesDropped;
+    }
+
+    public CubicTicketStorage playerTickets() {
+        return this.playerTickets;
+    }
+
+    public List<ServerPlayer> getPlayers(CloPos pos) {
+        List<ServerPlayer> players = new ArrayList<>();
+        for (ServerPlayer player : this.level.players()) {
+            CubeTrackingView view = ((CubicPlayerTracker) player).cubicchunks$getCubeTrackingView();
+            if (view != null && view.contains(pos)) {
+                players.add(player);
+            }
+        }
+        return players;
+    }
+
+    public int[] simulateTracking(CloPos from, CloPos to) {
+        CubeTrackingView oldView = CubeTrackingView.of(from, this.playerTrackingDistance);
+        CubeTrackingView newView = CubeTrackingView.of(to, this.playerTrackingDistance);
+        List<CloPos> added = new ArrayList<>();
+        List<CloPos> removed = new ArrayList<>();
+        CubeTrackingView.difference(oldView, newView, added::add, removed::add);
+        this.applyTrackingDelta(null, added, removed);
+        LOGGER.info("CUBICCHUNKS_SMOKE tracking {} -> {}: added={} removed={} sentTotal={} droppedTotal={}",
+                from, to, added.size(), removed.size(), this.trackedCubesSent, this.trackedCubesDropped);
+        return new int[] {added.size(), removed.size()};
+    }
+
+    public FluidState getFluidState(BlockPos pos) {
+        LevelCube cube = this.getOrCreateCubeForBlock(pos);
+        return cube.getFluidState(local(pos.getX()), local(pos.getY()), local(pos.getZ()));
+    }
+
+    public boolean setBlock(BlockPos pos, BlockState state) {
+        CloPos cloPos = this.cloPosForBlock(pos);
+        LevelCube cube = this.getOrGenerateCube(cloPos);
+        cube.setBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ()), state);
+        for (ServerPlayer player : this.getPlayers(cloPos)) {
+            CubicNetworking.sendBlockUpdate(player, pos, state);
+        }
+        return true;
+    }
+
+    private static int local(int coord) {
+        return coord & (LevelCube.SIZE - 1);
+    }
+}

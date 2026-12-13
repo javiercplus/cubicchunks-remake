@@ -1,0 +1,60 @@
+package io.github.opencubicchunks.cubicchunks;
+
+import io.github.opencubicchunks.cubicchunks.client.CubicClientHooks;
+import io.github.opencubicchunks.cubicchunks.client.CubicClientSmoke;
+import io.github.opencubicchunks.cubicchunks.network.CubicNetworking;
+import io.github.opencubicchunks.cubicchunks.platform.CubicPlatform;
+import io.github.opencubicchunks.cubicchunks.platform.ForgeCubicPlatform;
+import io.github.opencubicchunks.cubicchunks.platform.ForgeCubicNetworking;
+import io.github.opencubicchunks.cubicchunks.smoketest.CubicSmoke;
+import net.minecraft.server.MinecraftServer;
+import net.minecraftforge.event.server.ServerStartedEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.fml.loading.FMLEnvironment;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Forge 26.3 entry point.
+ *
+ * <p>Modern Forge (EventBus 7) injects the mod loading context through the
+ * constructor, as shown by the official Forge 26.x examples. Listeners are
+ * registered on the event-type {@code BUS} instead of the old global bus.</p>
+ */
+@Mod(CubicChunks.MODID)
+public class CubicChunks {
+    public static final String MODID = "cubicchunks";
+    public static final Logger LOGGER = LoggerFactory.getLogger(MODID);
+
+    public CubicChunks(FMLJavaModLoadingContext context) {
+        CubicPlatform.set(new ForgeCubicPlatform(context));
+        CubicNetworking.set(new ForgeCubicNetworking());
+        CubicNetworking.register();
+        LOGGER.info("CubicChunks platform: {} (config: {}, production: {})",
+                CubicPlatform.loaderName(), CubicPlatform.configDir(), CubicPlatform.get().isProduction());
+
+        TickEvent.ServerTickEvent.Post.BUS.addListener(this::onServerTick);
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            FMLClientSetupEvent.getBus(context.getModBusGroup()).addListener(event -> CubicClientHooks.install());
+            TickEvent.ClientTickEvent.Post.BUS.addListener(event -> CubicClientSmoke.onClientTick());
+        }
+        if (System.getenv("CUBICCHUNKS_SMOKE_TEST") != null) {
+            setupSmokeTest();
+        }
+        LOGGER.info("CubicChunks initialized for Minecraft 26.3 (Java 25)");
+    }
+
+    private static void setupSmokeTest() {
+        ServerStartedEvent.BUS.addListener(event -> CubicSmoke.onServerStarted(event.getServer()));
+        TickEvent.ServerTickEvent.Post.BUS.addListener(event -> CubicSmoke.onTick(event.server()));
+    }
+
+    private void onServerTick(TickEvent.ServerTickEvent.Post event) {
+        // Placeholder for the server tick integration that replaces the old
+        // Forge 1.12 event handlers.
+    }
+}

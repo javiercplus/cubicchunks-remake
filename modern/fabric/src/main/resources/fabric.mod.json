@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "cubicchunks",
+  "version": "${version}",
+  "name": "CubicChunks",
+  "description": "Extends Minecraft world height by changing chunk size to 16x16x16 blocks.",
+  "authors": [
+    "Barteks2x",
+    "Cuchaz",
+    "Razaekel"
+  ],
+  "contact": {
+    "homepage": "https://github.com/OpenCubicChunks",
+    "sources": "https://github.com/OpenCubicChunks/CubicChunks2"
+  },
+  "license": "MIT",
+  "icon": "assets/cubicchunks/logo.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.opencubicchunks.cubicchunks.CubicChunksFabric"
+    ],
+    "client": [
+      "io.github.opencubicchunks.cubicchunks.client.CubicChunksFabricClient"
+    ]
+  },
+  "mixins": [
+    "cubicchunks.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

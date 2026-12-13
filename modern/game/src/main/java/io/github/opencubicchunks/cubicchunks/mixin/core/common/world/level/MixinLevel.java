@@ -1,0 +1,143 @@
+package io.github.opencubicchunks.cubicchunks.mixin.core.common.world.level;
+
+import io.github.opencubicchunks.cc_core.api.CubicConstants;
+import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
+import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
+import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.CubeMap;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicChunkMapHolder;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/**
+ * Routes block reads/writes whose Y lies outside the vanilla build range to the
+ * per-level CubeMap, so cubic storage can serve arbitrary heights while vanilla
+ * 2D columns keep working inside [getMinY(), getMaxY()).
+ */
+@Mixin(Level.class)
+public abstract class MixinLevel {
+
+    @Inject(method = "getBlockState", at = @At("HEAD"), cancellable = true)
+    private void cc_getBlockState(BlockPos pos, CallbackInfoReturnable<BlockState> cir) {
+        CubeMap map = this.cc_cubeMapFor(pos.getY());
+        if (map != null) {
+            cir.setReturnValue(map.getBlockState(pos));
+            return;
+        }
+        LevelCube clientCube = this.cc_clientCubeFor(pos);
+        if (clientCube != null) {
+            cir.setReturnValue(clientCube.getBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ())));
+        }
+    }
+
+    @Inject(method = "getFluidState", at = @At("HEAD"), cancellable = true)
+    private void cc_getFluidState(BlockPos pos, CallbackInfoReturnable<FluidState> cir) {
+        CubeMap map = this.cc_cubeMapFor(pos.getY());
+        if (map != null) {
+            cir.setReturnValue(map.getFluidState(pos));
+            return;
+        }
+        LevelCube clientCube = this.cc_clientCubeFor(pos);
+        if (clientCube != null) {
+            cir.setReturnValue(clientCube.getFluidState(local(pos.getX()), local(pos.getY()), local(pos.getZ())));
+        }
+    }
+
+    @Inject(method = "getBlockEntity", at = @At("HEAD"), cancellable = true)
+    private void cc_getBlockEntity(BlockPos pos, CallbackInfoReturnable<BlockEntity> cir) {
+        CubeMap map = this.cc_cubeMapFor(pos.getY());
+        if (map != null) {
+            cir.setReturnValue(map.getBlockEntity(pos));
+            return;
+        }
+        LevelCube clientCube = this.cc_clientCubeFor(pos);
+        if (clientCube != null) {
+            cir.setReturnValue(clientCube.getBlockEntity(pos));
+        }
+    }
+
+    @Inject(method = "setBlockEntity", at = @At("HEAD"), cancellable = true)
+    private void cc_setBlockEntity(BlockEntity blockEntity, CallbackInfo ci) {
+        BlockPos pos = blockEntity.getBlockPos();
+        CubeMap map = this.cc_cubeMapFor(pos.getY());
+        if (map != null) {
+            map.setBlockEntity(blockEntity);
+            ci.cancel();
+            return;
+        }
+        LevelCube clientCube = this.cc_clientCubeFor(pos);
+        if (clientCube != null) {
+            clientCube.setBlockEntity(blockEntity);
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "removeBlockEntity", at = @At("HEAD"), cancellable = true)
+    private void cc_removeBlockEntity(BlockPos pos, CallbackInfo ci) {
+        CubeMap map = this.cc_cubeMapFor(pos.getY());
+        if (map != null) {
+            map.removeBlockEntity(pos);
+            ci.cancel();
+            return;
+        }
+        LevelCube clientCube = this.cc_clientCubeFor(pos);
+        if (clientCube != null) {
+            clientCube.removeBlockEntity(pos);
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "setBlock", at = @At("HEAD"), cancellable = true)
+    private void cc_setBlock(BlockPos pos, BlockState state, int flags, int recursionLeft,
+                             CallbackInfoReturnable<Boolean> cir) {
+        CubeMap map = this.cc_cubeMapFor(pos.getY());
+        if (map != null) {
+            cir.setReturnValue(map.setBlock(pos, state));
+        }
+    }
+
+    @Unique
+    private LevelCube cc_clientCubeFor(BlockPos pos) {
+        Object self = this;
+        if (!CubicRuntime.isCubicEnabled() || self instanceof ServerLevel) {
+            return null;
+        }
+        Level level = (Level) self;
+        int y = pos.getY();
+        if (y >= level.getMinY() && y < level.getMaxY()) {
+            return null;
+        }
+        int shift = CubicConstants.SIZE_BITS;
+        return CubicClientCubes.get(CloPos.cube(pos.getX() >> shift, y >> shift, pos.getZ() >> shift).asLong());
+    }
+
+    @Unique
+    private static int local(int coord) {
+        return coord & (LevelCube.SIZE - 1);
+    }
+
+    @Unique
+    private CubeMap cc_cubeMapFor(int y) {
+        Object self = this;
+        if (!CubicRuntime.isCubicEnabled() || !(self instanceof ServerLevel level)) {
+            return null;
+        }
+        if (y >= level.getMinY() && y < level.getMaxY()) {
+            return null;
+        }
+        return ((CubicChunkMapHolder) ((ServerChunkCache) level.getChunkSource()).chunkMap)
+                .cubicchunks$getCubeMap();
+    }
+}

@@ -1,0 +1,45 @@
+# --- Gradle / build outputs ---
+.gradle/
+build/
+**/build/
+**/gradle-wrapper.jar.tmp
+
+# Keep the Gradle wrapper jar (required to build); generate via `gradle wrapper`.
+!**/gradle/wrapper/gradle-wrapper.jar
+
+# --- Local run worlds, logs and crash dumps ---
+run/
+**/run/
+run-data/
+**/run-data/
+logs/
+**/logs/
+crash-reports/
+**/crash-reports/
+*.log
+
+# --- Generated jars and decompiler artifacts ---
+**/libs/*.jar
+/*.jar
+*.jadx
+
+# --- IDE / editor ---
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+.settings/
+.classpath
+.project
+
+# --- OS / misc ---
+.DS_Store
+Thumbs.db
+*.class
+*.tmp
+*.bak
+*.swp
+
+# --- Reference clones (nested git repositories, not part of this repo) ---
+upstream/

@@ -1,0 +1,15 @@
+Manifest-Version: 1.0
+Implementation-Title: io.github.opencubicchunks.cubicchunks
+Implementation-Version: 1.12.2-0.0.1301.0-SNAPSHOT
+Specification-Vendor: OpenCubicChunks
+Specification-Title: CubicChunks
+Implementation-Timestamp: 2025-11-11T01:31:54.108Z
+TweakClass: org.spongepowered.asm.launch.MixinTweaker
+Implementation-Vendor: OpenCubicChunks
+TweakOrder: 0
+FMLCorePluginContainsFMLMod: true
+ForceLoadAsMod: true
+Specification-Version: 1.12.2-0.0.1301.0-SNAPSHOT
+FMLCorePlugin: io.github.opencubicchunks.cubicchunks.core.asm.coremod.
+ CubicChunksCoreMod
+

@@ -1,0 +1,115 @@
+package com.flowpowered.noise.module.modifier;
+
+import com.flowpowered.noise.Utils;
+import com.flowpowered.noise.exception.NoModuleException;
+import com.flowpowered.noise.module.Module;
+
+/* JADX INFO: loaded from: CubicChunks-1.12.2-0.0.1301.0-SNAPSHOT-all.jar:com/flowpowered/noise/module/modifier/Terrace.class */
+public class Terrace extends Module {
+    private int controlPointCount;
+    private boolean invertTerraces;
+    private double[] controlPoints;
+
+    public Terrace() {
+        super(1);
+        this.controlPointCount = 0;
+        this.invertTerraces = false;
+        this.controlPoints = new double[0];
+    }
+
+    public boolean isInvertTerraces() {
+        return this.invertTerraces;
+    }
+
+    public void setInvertTerraces(boolean invertTerraces) {
+        this.invertTerraces = invertTerraces;
+    }
+
+    public int getControlPointCount() {
+        return this.controlPointCount;
+    }
+
+    public double[] getControlPoints() {
+        return this.controlPoints;
+    }
+
+    public void addControlPoint(double value) {
+        int insertionPos = findInsertionPos(value);
+        insertAtPos(insertionPos, value);
+    }
+
+    public void clearAllControlPoints() {
+        this.controlPoints = null;
+        this.controlPointCount = 0;
+    }
+
+    public void makeControlPoints(int controlPointCount) {
+        if (controlPointCount < 2) {
+            throw new IllegalArgumentException("Must have more than 2 control points");
+        }
+        clearAllControlPoints();
+        double terraceStep = 2.0d / (((double) controlPointCount) - 1.0d);
+        double curValue = -1.0d;
+        for (int i = 0; i < controlPointCount; i++) {
+            addControlPoint(curValue);
+            curValue += terraceStep;
+        }
+    }
+
+    private int findInsertionPos(double value) {
+        int insertionPos = 0;
+        while (insertionPos < this.controlPointCount && value >= this.controlPoints[insertionPos]) {
+            if (value != this.controlPoints[insertionPos]) {
+                insertionPos++;
+            } else {
+                throw new IllegalArgumentException("Value must be unique");
+            }
+        }
+        return insertionPos;
+    }
+
+    private void insertAtPos(int insertionPos, double value) {
+        double[] newControlPoints = new double[this.controlPointCount + 1];
+        for (int i = 0; i < this.controlPointCount; i++) {
+            if (i < insertionPos) {
+                newControlPoints[i] = this.controlPoints[i];
+            } else {
+                newControlPoints[i + 1] = this.controlPoints[i];
+            }
+        }
+        this.controlPoints = newControlPoints;
+        this.controlPointCount++;
+        this.controlPoints[insertionPos] = value;
+    }
+
+    @Override // com.flowpowered.noise.module.Module
+    public int getSourceModuleCount() {
+        return 1;
+    }
+
+    @Override // com.flowpowered.noise.module.Module
+    public double getValue(double x, double y, double z) {
+        if (this.sourceModule[0] == null) {
+            throw new NoModuleException();
+        }
+        double sourceModuleValue = this.sourceModule[0].getValue(x, y, z);
+        int indexPos = 0;
+        while (indexPos < this.controlPointCount && sourceModuleValue >= this.controlPoints[indexPos]) {
+            indexPos++;
+        }
+        int index0 = Utils.clamp(indexPos - 1, 0, this.controlPointCount - 1);
+        int index1 = Utils.clamp(indexPos, 0, this.controlPointCount - 1);
+        if (index0 == index1) {
+            return this.controlPoints[index1];
+        }
+        double value0 = this.controlPoints[index0];
+        double value1 = this.controlPoints[index1];
+        double alpha = (sourceModuleValue - value0) / (value1 - value0);
+        if (this.invertTerraces) {
+            alpha = 1.0d - alpha;
+            value0 = value1;
+            value1 = value0;
+        }
+        return Utils.linearInterp(value0, value1, alpha * alpha);
+    }
+}
