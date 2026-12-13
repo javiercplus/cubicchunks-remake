@@ -57,4 +57,14 @@ public final class CubicRuntime {
     public static boolean opensBottomBedrock(boolean cubic, int y, int minY) {
         return cubic && minY <= -60 && y >= minY && y <= minY + 4;
     }
+
+    /** True when {@code y} is inside the cubic vertical bounds (so void damage is suppressed). */
+    public static boolean isWithinCubicBounds(double y) {
+        return y >= CUBIC_MIN_Y && y < CUBIC_MAX_Y;
+    }
+
+    /** Whether the lethal "below world" (void) logic should be suppressed for this entity Y. */
+    public static boolean suppressBelowWorld(double y) {
+        return cubicEnabled && isWithinCubicBounds(y);
+    }
 }

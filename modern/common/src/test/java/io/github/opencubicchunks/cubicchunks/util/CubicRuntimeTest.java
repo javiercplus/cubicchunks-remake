@@ -51,4 +51,22 @@ class CubicRuntimeTest {
         // nether-like floor above -60: leave intact
         assertFalse(CubicRuntime.opensBottomBedrock(true, 0, 0));
     }
+
+    @Test
+    void voidDamageSuppressedOnlyInCubicMode() {
+        boolean previous = CubicRuntime.isCubicEnabled();
+        try {
+            CubicRuntime.setCubicEnabled(true);
+            // Below the vanilla void threshold (-128) but inside the cubic range: suppressed.
+            assertTrue(CubicRuntime.suppressBelowWorld(-300));
+            assertTrue(CubicRuntime.suppressBelowWorld(-500));
+            assertTrue(CubicRuntime.isWithinCubicBounds(CubicRuntime.CUBIC_MIN_Y));
+            assertFalse(CubicRuntime.suppressBelowWorld(CubicRuntime.CUBIC_MIN_Y - 1));
+
+            CubicRuntime.setCubicEnabled(false);
+            assertFalse(CubicRuntime.suppressBelowWorld(-300));
+        } finally {
+            CubicRuntime.setCubicEnabled(previous);
+        }
+    }
 }

@@ -21,15 +21,34 @@ public final class CubicClientSmoke {
     private static boolean highCaptured;
     private static boolean lowCaptured;
     private static boolean reported;
+    private static final boolean VOID_TEST = System.getenv("CUBICCHUNKS_VOID_TEST") != null;
+    private static boolean voidSeen;
 
     private CubicClientSmoke() {
     }
 
     public static void onClientTick() {
-        if (System.getenv("CUBICCHUNKS_SMOKE_TEST") == null || reported) {
+        if (System.getenv("CUBICCHUNKS_SMOKE_TEST") == null) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
+        if (VOID_TEST) {
+            // Focused void test: log once deep + alive, then stop when the server halts.
+            if (minecraft.level == null) {
+                minecraft.stop();
+                return;
+            }
+            LocalPlayer player = minecraft.player;
+            if (player != null && !voidSeen && player.getY() < -150.0D) {
+                voidSeen = true;
+                LOGGER.info("CUBICCHUNKS_CLIENT_VOID y={} alive={} health={}",
+                        player.getY(), player.isAlive(), player.getHealth());
+            }
+            return;
+        }
+        if (reported) {
+            return;
+        }
         ClientLevel level = minecraft.level;
         LocalPlayer player = minecraft.player;
         if (level == null || player == null) {

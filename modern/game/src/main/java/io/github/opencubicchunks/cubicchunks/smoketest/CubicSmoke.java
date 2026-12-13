@@ -20,6 +20,7 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,6 +37,7 @@ public final class CubicSmoke {
     private static final int TICK_ACTION = 5;
     private static final int TICK_HALT = 10;
     private static final boolean CLIENT_SMOKE = System.getenv("CUBICCHUNKS_CLIENT_SMOKE") != null;
+    private static final boolean VOID_TEST = System.getenv("CUBICCHUNKS_VOID_TEST") != null;
     private static final BlockPos HIGH_POS = new BlockPos(0, 500, 0);
     private static final BlockPos LOW_POS = new BlockPos(0, -200, 0);
     private static final BlockState HIGH_STATE = Blocks.GOLD_BLOCK.defaultBlockState();
@@ -107,6 +109,23 @@ public final class CubicSmoke {
             return;
         }
         int elapsed = ticks - joinedAt;
+        if (VOID_TEST) {
+            // Focused void test: creative, teleport to 60,-200,60 (below the old -128 void
+            // threshold), wait, then report alive/health. Must not die of fellOutOfWorld.
+            if (elapsed == 40) {
+                for (var player : level.players()) {
+                    player.setGameMode(GameType.CREATIVE);
+                    player.teleportTo(60.5D, -200.0D, 60.5D);
+                    LOGGER.info("CUBICCHUNKS_CLIENT_SMOKE teleported {} to (60,-200,60) creative",
+                            player.getName().getString());
+                }
+            } else if (elapsed == 160) {
+                logVoid("void -200 @60,60", level);
+                done = true;
+                running.halt(false);
+            }
+            return;
+        }
         if (elapsed == 40) {
             for (var player : level.players()) {
                 player.teleportTo(0.5D, 502.0D, 0.5D);
@@ -117,11 +136,35 @@ public final class CubicSmoke {
                 player.teleportTo(0.5D, -198.0D, 0.5D);
                 LOGGER.info("CUBICCHUNKS_CLIENT_SMOKE teleported {} to (0,-198,0)", player.getName().getString());
             }
+        } else if (elapsed == 1800) {
+            for (var player : level.players()) {
+                player.setGameMode(GameType.CREATIVE);
+                player.teleportTo(0.5D, -300.0D, 0.5D);
+                LOGGER.info("CUBICCHUNKS_CLIENT_SMOKE teleported {} to (0,-300,0) creative",
+                        player.getName().getString());
+            }
+        } else if (elapsed == 2400) {
+            logVoid("deep -300", level);
+        } else if (elapsed == 2600) {
+            for (var player : level.players()) {
+                player.teleportTo(0.5D, -550.0D, 0.5D);
+                LOGGER.info("CUBICCHUNKS_CLIENT_SMOKE teleported {} to (0,-550,0)",
+                        player.getName().getString());
+            }
+        } else if (elapsed == 3200) {
+            logVoid("deep -550", level);
         } else if (elapsed == 6000) {
             LOGGER.info("CUBICCHUNKS_CLIENT_SMOKE server stopping; cubes high={} low={}",
                     level.getBlockState(HIGH_POS), level.getBlockState(LOW_POS));
             done = true;
             running.halt(false);
+        }
+    }
+
+    private static void logVoid(String label, ServerLevel level) {
+        for (var player : level.players()) {
+            LOGGER.info("CUBICCHUNKS_VOID {} y={} alive={} health={} mode={}",
+                    label, player.getY(), player.isAlive(), player.getHealth(), player.gameMode());
         }
     }
 
