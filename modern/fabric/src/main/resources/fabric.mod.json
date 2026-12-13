@@ -7,13 +7,11 @@
   "authors": [
     "JavierC"
   ],
-  "contributors": {
-    "Original concept & inspiration": [
-      "Barteks2x",
-      "Robinton",
-      "OpenCubicChunks"
-    ]
-  },
+  "contributors": [
+    "Barteks2x",
+    "Robinton",
+    "OpenCubicChunks"
+  ],
   "contact": {
     "homepage": "https://ko-fi.com/javiercplus",
     "sources": "https://www.javierc.online",
