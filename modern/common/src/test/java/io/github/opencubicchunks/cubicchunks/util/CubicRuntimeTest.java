@@ -81,6 +81,16 @@ class CubicRuntimeTest {
     }
 
     @Test
+    void vanillaSectionPosPackingLimitIsTwentyBits() {
+        assertTrue(CubicRuntime.fitsVanillaSectionPosPacking(-524_288));
+        assertTrue(CubicRuntime.fitsVanillaSectionPosPacking(524_287));
+        assertFalse(CubicRuntime.fitsVanillaSectionPosPacking(-524_289));
+        assertFalse(CubicRuntime.fitsVanillaSectionPosPacking(524_288));
+        assertFalse(CubicRuntime.fitsVanillaSectionPosPacking(-20_000_000 >> 4));
+        assertFalse(CubicRuntime.fitsVanillaSectionPosPacking(15_000_000 >> 4));
+    }
+
+    @Test
     void spawnValidationAllowsExtremeCubicY() {
         // handleUseItemOn / isInWorldBounds route through isOutsideBuildHeight with cubic mode.
         assertFalse(CubicRuntime.isOutsideBuildHeight(-19_999_984, VANILLA_MIN, VANILLA_MAX, true),

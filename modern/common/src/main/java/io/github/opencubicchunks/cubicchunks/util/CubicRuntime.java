@@ -74,6 +74,15 @@ public final class CubicRuntime {
         return y >= -2048 && y <= 2047;
     }
 
+    /**
+     * Whether a section Y fits the 20-bit signed packing used by {@code SectionPos.asLong},
+     * i.e. {@code [-524288, 524287]} sections ({@code [-8_388_608, 8_388_607]} blocks).
+     * Beyond that, {@code SectionPos.asLong} wraps Y and collides with other heights.
+     */
+    public static boolean fitsVanillaSectionPosPacking(int sectionY) {
+        return sectionY >= -524_288 && sectionY <= 524_287;
+    }
+
     /** True when {@code y} is inside the cubic vertical bounds (so void damage is suppressed). */
     public static boolean isWithinCubicBounds(double y) {
         return y >= CUBIC_MIN_Y && y < CUBIC_MAX_Y;

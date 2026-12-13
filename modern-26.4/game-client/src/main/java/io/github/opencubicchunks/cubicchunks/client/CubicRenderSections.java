@@ -28,9 +28,13 @@ import org.slf4j.LoggerFactory;
  * vanilla rotating storage range.
  */
 public final class CubicRenderSections {
+    /** Full 32-bit section key that never truncates Y to 20 bits like {@code SectionPos.asLong}. */
+    public record SectionKey(int x, int y, int z) {
+    }
+
     private static final Logger LOGGER = LoggerFactory.getLogger("cubicchunks-client");
-    private static final Map<Long, SectionRenderDispatcher.RenderSection> SECTIONS = new ConcurrentHashMap<>();
-    private static final Map<Long, SectionUpdateTracker.SectionDirtyState> DIRTY = new ConcurrentHashMap<>();
+    private static final Map<SectionKey, SectionRenderDispatcher.RenderSection> SECTIONS = new ConcurrentHashMap<>();
+    private static final Map<SectionKey, SectionUpdateTracker.SectionDirtyState> DIRTY = new ConcurrentHashMap<>();
     private static final Constructor<SectionUpdateTracker.SectionDirtyState> DIRTY_CTOR;
     private static final AtomicInteger NEXT_INDEX = new AtomicInteger();
 
@@ -64,8 +68,8 @@ public final class CubicRenderSections {
     }
 
     public static SectionRenderDispatcher.RenderSection getOrCreate(int sectionX, int sectionY, int sectionZ) {
-        long node = SectionPos.asLong(sectionX, sectionY, sectionZ);
-        SectionRenderDispatcher.RenderSection existing = SECTIONS.get(node);
+        SectionKey key = new SectionKey(sectionX, sectionY, sectionZ);
+        SectionRenderDispatcher.RenderSection existing = SECTIONS.get(key);
         if (existing != null) {
             return existing;
         }
@@ -79,8 +83,10 @@ public final class CubicRenderSections {
             capacity = Math.max(1, minecraft.levelRenderer.viewArea().sectionCount());
         }
         int index = Math.floorMod(NEXT_INDEX.getAndIncrement(), capacity);
+        long node = SectionPos.asLong(sectionX, sectionY, sectionZ);
         SectionRenderDispatcher.RenderSection created = dispatcher.new RenderSection(index, node);
-        SectionRenderDispatcher.RenderSection previous = SECTIONS.putIfAbsent(node, created);
+        ((CubicRenderSectionAccess) created).cubicchunks$setSectionCoords(sectionX, sectionY, sectionZ);
+        SectionRenderDispatcher.RenderSection previous = SECTIONS.putIfAbsent(key, created);
         if (previous != null) {
             created.reset();
             return previous;
@@ -89,9 +95,9 @@ public final class CubicRenderSections {
     }
 
     public static void markDirty(int sectionX, int sectionY, int sectionZ, boolean propagateNeighbors) {
-        long node = SectionPos.asLong(sectionX, sectionY, sectionZ);
+        SectionKey key = new SectionKey(sectionX, sectionY, sectionZ);
         getOrCreate(sectionX, sectionY, sectionZ);
-        setDirty(node);
+        setDirty(key);
         if (propagateNeighbors) {
             Minecraft minecraft = Minecraft.getInstance();
             ClientLevel level = minecraft == null ? null : minecraft.level;
@@ -103,8 +109,7 @@ public final class CubicRenderSections {
                         if (dx != 0 || dy != 0 || dz != 0) {
                             int ny = sectionY + dy;
                             if (level == null || CubicRenderMath.isOutsideVanillaSections(ny, minSectionY, maxSectionY)) {
-                                long neighbor = SectionPos.asLong(sectionX + dx, ny, sectionZ + dz);
-                                setDirty(neighbor);
+                                setDirty(new SectionKey(sectionX + dx, ny, sectionZ + dz));
                             }
                         }
                     }
@@ -113,15 +118,16 @@ public final class CubicRenderSections {
         }
     }
 
-    private static void setDirty(long node) {
-        SectionUpdateTracker.SectionDirtyState state = DIRTY.get(node);
+    private static void setDirty(SectionKey key) {
+        long node = SectionPos.asLong(key.x(), key.y(), key.z());
+        SectionUpdateTracker.SectionDirtyState state = DIRTY.get(key);
         if (state == null && DIRTY_CTOR != null) {
             try {
                 SectionUpdateTracker.SectionDirtyState created = DIRTY_CTOR.newInstance(true, false, node);
-                SectionUpdateTracker.SectionDirtyState previous = DIRTY.putIfAbsent(node, created);
+                SectionUpdateTracker.SectionDirtyState previous = DIRTY.putIfAbsent(key, created);
                 state = previous != null ? previous : created;
             } catch (ReflectiveOperationException e) {
-                LOGGER.error("CubicChunks could not create SectionDirtyState for {}", node, e);
+                LOGGER.error("CubicChunks could not create SectionDirtyState for {}", key, e);
                 return;
             }
         }
@@ -132,7 +138,7 @@ public final class CubicRenderSections {
     }
 
     public static SectionUpdateTracker.SectionDirtyState getDirtyState(long node) {
-        return DIRTY.get(node);
+        return DIRTY.get(new SectionKey(SectionPos.x(node), SectionPos.y(node), SectionPos.z(node)));
     }
 
     private static int forcedRebuilds;
@@ -173,11 +179,12 @@ public final class CubicRenderSections {
                 // Fresh cache per update so a change is never meshed from a stale copy.
                 cache = new RenderRegionCache();
             }
-            long node = SectionPos.asLong(coord[0], coord[1], coord[2]);
+            SectionKey key = new SectionKey(coord[0], coord[1], coord[2]);
             try {
-                RenderSectionRegion region = cache.createRegion(level, node);
+                RenderSectionRegion region = ((CubicRenderRegionCacheAccess) cache)
+                        .cubicchunks$createRegion(level, coord[0], coord[1], coord[2]);
                 section.compileSync(region);
-                SectionUpdateTracker.SectionDirtyState dirtyState = DIRTY.get(node);
+                SectionUpdateTracker.SectionDirtyState dirtyState = DIRTY.get(key);
                 if (dirtyState != null) {
                     dirtyState.setNotDirty();
                 }
@@ -187,7 +194,7 @@ public final class CubicRenderSections {
                 forcedRebuilds++;
                 compiled = true;
             } catch (RuntimeException e) {
-                LOGGER.debug("CubicChunks could not force-rebuild section {}", node, e);
+                LOGGER.debug("CubicChunks could not force-rebuild section {}", key, e);
             }
         }
         if (compiled && RenderSystem.isOnRenderThread()) {
@@ -206,15 +213,19 @@ public final class CubicRenderSections {
     }
 
     public static boolean hasAllNeighbors(long node) {
-        return DIRTY.containsKey(node);
+        return DIRTY.containsKey(new SectionKey(SectionPos.x(node), SectionPos.y(node), SectionPos.z(node)));
+    }
+
+    public static SectionRenderDispatcher.RenderSection get(int sectionX, int sectionY, int sectionZ) {
+        return SECTIONS.get(new SectionKey(sectionX, sectionY, sectionZ));
     }
 
     public static SectionRenderDispatcher.RenderSection get(long node) {
-        return SECTIONS.get(node);
+        return SECTIONS.get(new SectionKey(SectionPos.x(node), SectionPos.y(node), SectionPos.z(node)));
     }
 
     public static boolean contains(long node) {
-        return SECTIONS.containsKey(node);
+        return SECTIONS.containsKey(new SectionKey(SectionPos.x(node), SectionPos.y(node), SectionPos.z(node)));
     }
 
     public static void appendVisible(Frustum frustum, List<SectionRenderDispatcher.RenderSection> visible,
@@ -223,9 +234,22 @@ public final class CubicRenderSections {
             return;
         }
         for (SectionRenderDispatcher.RenderSection section : SECTIONS.values()) {
-            long node = section.getSectionNode();
+            CubicRenderSectionAccess access = (CubicRenderSectionAccess) section;
+            int sx;
+            int sy;
+            int sz;
+            if (access.cubicchunks$hasFullCoords()) {
+                sx = access.cubicchunks$sectionX();
+                sy = access.cubicchunks$sectionY();
+                sz = access.cubicchunks$sectionZ();
+            } else {
+                long node = section.getSectionNode();
+                sx = SectionPos.x(node);
+                sy = SectionPos.y(node);
+                sz = SectionPos.z(node);
+            }
             if (!CubicRenderMath.withinRenderDistance(camera.x(), camera.y(), camera.z(),
-                    SectionPos.x(node), SectionPos.y(node), SectionPos.z(node), horizontalDistance, verticalDistance)) {
+                    sx, sy, sz, horizontalDistance, verticalDistance)) {
                 continue;
             }
             if (!visible.contains(section) && frustum.isVisible(section.getBoundingBox())) {
@@ -241,9 +265,9 @@ public final class CubicRenderSections {
         for (int sx = baseX; sx < baseX + LevelCube.SECTIONS_PER_AXIS; sx++) {
             for (int sy = baseY; sy < baseY + LevelCube.SECTIONS_PER_AXIS; sy++) {
                 for (int sz = baseZ; sz < baseZ + LevelCube.SECTIONS_PER_AXIS; sz++) {
-                    long node = SectionPos.asLong(sx, sy, sz);
-                    DIRTY.remove(node);
-                    SectionRenderDispatcher.RenderSection section = SECTIONS.remove(node);
+                    SectionKey key = new SectionKey(sx, sy, sz);
+                    DIRTY.remove(key);
+                    SectionRenderDispatcher.RenderSection section = SECTIONS.remove(key);
                     if (section != null) {
                         section.reset();
                     }

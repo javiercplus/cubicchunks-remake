@@ -23,9 +23,10 @@ public abstract class MixinViewArea {
     @Inject(method = "getRenderSectionAt", at = @At("HEAD"), cancellable = true)
     private void cc_getRenderSectionAt(BlockPos pos,
                                        CallbackInfoReturnable<SectionRenderDispatcher.RenderSection> cir) {
-        long node = SectionPos.asLong(SectionPos.blockToSectionCoord(pos.getX()),
-                SectionPos.blockToSectionCoord(pos.getY()), SectionPos.blockToSectionCoord(pos.getZ()));
-        SectionRenderDispatcher.RenderSection section = CubicRenderSections.get(node);
+        SectionRenderDispatcher.RenderSection section = CubicRenderSections.get(
+                SectionPos.blockToSectionCoord(pos.getX()),
+                SectionPos.blockToSectionCoord(pos.getY()),
+                SectionPos.blockToSectionCoord(pos.getZ()));
         if (section != null) {
             cir.setReturnValue(section);
         }
