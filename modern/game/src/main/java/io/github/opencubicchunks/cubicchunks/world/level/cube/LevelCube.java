@@ -46,6 +46,8 @@ public class LevelCube implements CubeAccess {
     private final DataLayer[] skyLight = new DataLayer[CubicConstants.SECTION_COUNT];
     private final int[] heightmap = new int[SIZE * SIZE];
     private CubeStatus status = CubeStatus.FULL;
+    /** True when the cube differs from what is on disk and needs persisting. */
+    private boolean dirty = true;
     @Nullable private HeightmapStorage heightmapStorage;
 
     public LevelCube(CloPos pos, PalettedContainerFactory factory) {
@@ -99,6 +101,7 @@ public class LevelCube implements CubeAccess {
         BlockState old = sectionFor(localX, localY, localZ)
                 .setBlockState(localX & SECTION_MASK, localY & SECTION_MASK, localZ & SECTION_MASK, state);
         if (old != state) {
+            this.dirty = true;
             int globalY = this.pos.getY() * SIZE + localY;
             int heightIndex = localX + localZ * SIZE;
             if (!state.isAir() && globalY > this.heightmap[heightIndex]) {
@@ -305,6 +308,18 @@ public class LevelCube implements CubeAccess {
 
     public CubeStatus getStatus() {
         return this.status;
+    }
+
+    public boolean isDirty() {
+        return this.dirty;
+    }
+
+    public void setDirty(boolean dirty) {
+        this.dirty = dirty;
+    }
+
+    public void markDirty() {
+        this.dirty = true;
     }
 
     public void setStatus(CubeStatus status) {

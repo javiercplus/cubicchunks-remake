@@ -153,6 +153,7 @@ public class CubeMap {
         }
         this.processGenerationQueue();
         this.tickRandomBlocks();
+        this.unloadDistantCubes();
         var iterator = this.pendingCubeUnloads.long2ObjectEntrySet().fastIterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
@@ -279,8 +280,12 @@ public class CubeMap {
     public void saveAll(boolean flush) {
         int queued = 0;
         for (LevelCube cube : this.loadedCubes.values()) {
+            if (!cube.isDirty()) {
+                continue;
+            }
             try {
                 this.writeQueue.queue(cube, this.level.registryAccess());
+                cube.setDirty(false);
                 queued++;
             } catch (RuntimeException e) {
                 LOGGER.error("Failed to serialize cube {}", cube.getCloPos(), e);
@@ -289,8 +294,42 @@ public class CubeMap {
         if (flush) {
             this.writeQueue.flush();
         }
-        LOGGER.info("CUBICCHUNKS_SAVE queued {} cube writes (flush={}, pending={})",
+        LOGGER.info("CUBICCHUNKS_SAVE queued {} dirty cube writes (flush={}, pending={})",
                 queued, flush, this.writeQueue.pendingCount());
+    }
+
+    /**
+     * Frees cubes nobody is watching to keep server memory bounded. Dirty cubes are queued
+     * for persistence first. Capped per tick so unloading never causes a hitch.
+     */
+    private void unloadDistantCubes() {
+        if (this.level.players().isEmpty() || this.loadedCubes.size() <= 128) {
+            return;
+        }
+        int unloaded = 0;
+        var iterator = this.loadedCubes.entrySet().iterator();
+        while (iterator.hasNext() && unloaded < 24) {
+            Map.Entry<Long, LevelCube> entry = iterator.next();
+            long key = entry.getKey();
+            if (this.inFlight.containsKey(key)) {
+                continue;
+            }
+            CloPos pos = CloPos.fromLong(key);
+            if (!this.getPlayers(pos).isEmpty()) {
+                continue;
+            }
+            LevelCube cube = entry.getValue();
+            if (cube.isDirty()) {
+                try {
+                    this.writeQueue.queue(cube, this.level.registryAccess());
+                    cube.setDirty(false);
+                } catch (RuntimeException e) {
+                    LOGGER.error("Failed to serialize cube {} on unload", pos, e);
+                }
+            }
+            iterator.remove();
+            unloaded++;
+        }
     }
 
     public void tickRandomBlocks() {
@@ -457,8 +496,99 @@ public class CubeMap {
         if (CubicChunksConfig.get().enable3DVegetation()) {
             decorateCube(cube, RandomSource.create(cubeSeed(this.level.getSeed(), pos)));
         }
+        decorateUnderground(cube, this.level.getSeed());
         cube.setStatus(CubeStatus.FULL);
         return cube;
+    }
+
+    /** Replaces some solid deep/underground blocks with 3D geological pockets and ore veins. */
+    private static void decorateUnderground(LevelCube cube, long seed) {
+        int size = LevelCube.SIZE;
+        CloPos cpos = cube.getCloPos();
+        int originX = cpos.getX() * size;
+        int originY = cpos.getY() * size;
+        int originZ = cpos.getZ() * size;
+        for (int y = 0; y < size; y++) {
+            int worldY = originY + y;
+            if (worldY >= 60) {
+                continue;
+            }
+            for (int x = 0; x < size; x++) {
+                for (int z = 0; z < size; z++) {
+                    BlockState base = cube.getBlockState(x, y, z);
+                    if (!(base.is(Blocks.DEEPSLATE) || base.is(Blocks.STONE))) {
+                        continue;
+                    }
+                    BlockState replaced = pickUnderground(worldY, originX + x, originZ + z, seed);
+                    if (replaced != null) {
+                        cube.setBlockState(x, y, z, replaced);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Deterministic underground material for a solid block at the given world position. */
+    public static BlockState pickUnderground(int worldY, int worldX, int worldZ, long seed) {
+        boolean deep = worldY < 0;
+        double pocket = valueNoise3(worldX * 0.045D, worldY * 0.045D, worldZ * 0.045D, seed ^ 0x1111L);
+        if (pocket > 0.86D) {
+            double pick = valueNoise3(worldX * 0.3D, worldY * 0.3D, worldZ * 0.3D, seed ^ 0x2222L);
+            if (deep) {
+                if (pick < 0.5D) {
+                    return Blocks.TUFF.defaultBlockState();
+                }
+                if (pick < 0.75D) {
+                    return Blocks.GRAVEL.defaultBlockState();
+                }
+                return Blocks.BLACKSTONE.defaultBlockState();
+            }
+            if (pick < 0.3D) {
+                return Blocks.GRANITE.defaultBlockState();
+            }
+            if (pick < 0.55D) {
+                return Blocks.DIORITE.defaultBlockState();
+            }
+            if (pick < 0.8D) {
+                return Blocks.ANDESITE.defaultBlockState();
+            }
+            return Blocks.GRAVEL.defaultBlockState();
+        }
+        if (vein(worldX, worldY, worldZ, seed, 0xA1, 0.93D)) {
+            return ore(deep, Blocks.COAL_ORE, Blocks.DEEPSLATE_COAL_ORE);
+        }
+        if (vein(worldX, worldY, worldZ, seed, 0xA2, 0.93D)) {
+            return ore(deep, Blocks.COPPER_ORE, Blocks.DEEPSLATE_COPPER_ORE);
+        }
+        if (vein(worldX, worldY, worldZ, seed, 0xA3, 0.93D)) {
+            return ore(deep, Blocks.IRON_ORE, Blocks.DEEPSLATE_IRON_ORE);
+        }
+        if (vein(worldX, worldY, worldZ, seed, 0xA4, 0.95D)) {
+            return ore(deep, Blocks.GOLD_ORE, Blocks.DEEPSLATE_GOLD_ORE);
+        }
+        if (vein(worldX, worldY, worldZ, seed, 0xA5, 0.95D)) {
+            return ore(deep, Blocks.LAPIS_ORE, Blocks.DEEPSLATE_LAPIS_ORE);
+        }
+        double precious = worldY < -32 ? 0.93D : 0.97D;
+        if (vein(worldX, worldY, worldZ, seed, 0xA6, precious)) {
+            return ore(deep, Blocks.DIAMOND_ORE, Blocks.DEEPSLATE_DIAMOND_ORE);
+        }
+        if (vein(worldX, worldY, worldZ, seed, 0xA7, precious)) {
+            return ore(deep, Blocks.REDSTONE_ORE, Blocks.DEEPSLATE_REDSTONE_ORE);
+        }
+        if (vein(worldX, worldY, worldZ, seed, 0xA8, 0.99D)) {
+            return ore(deep, Blocks.EMERALD_ORE, Blocks.DEEPSLATE_EMERALD_ORE);
+        }
+        return null;
+    }
+
+    private static boolean vein(int x, int y, int z, long seed, int salt, double threshold) {
+        return valueNoise3(x * 0.18D, y * 0.18D, z * 0.18D, seed ^ salt) > threshold;
+    }
+
+    private static BlockState ore(boolean deep, net.minecraft.world.level.block.Block normal,
+                                  net.minecraft.world.level.block.Block deepslate) {
+        return (deep ? deepslate : normal).defaultBlockState();
     }
 
     public static long cubeSeed(long worldSeed, CloPos pos) {
