@@ -5,8 +5,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import io.github.opencubicchunks.cc_core.api.CubicConstants;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicLight;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
 
 /** Client-side cache of real {@link LevelCube}s streamed by the server. */
 public final class CubicClientCubes {
@@ -51,8 +53,14 @@ public final class CubicClientCubes {
         long key = CloPos.cube(pos.getX() >> shift, pos.getY() >> shift, pos.getZ() >> shift).asLong();
         LevelCube cube = CUBES.get(key);
         if (cube != null) {
-            cube.setBlockState(pos.getX() & (LevelCube.SIZE - 1), pos.getY() & (LevelCube.SIZE - 1),
-                    pos.getZ() & (LevelCube.SIZE - 1), payload.state());
+            int lx = pos.getX() & (LevelCube.SIZE - 1);
+            int ly = pos.getY() & (LevelCube.SIZE - 1);
+            int lz = pos.getZ() & (LevelCube.SIZE - 1);
+            BlockState oldState = cube.getBlockState(lx, ly, lz);
+            cube.setBlockState(lx, ly, lz, payload.state());
+            if (oldState != payload.state()) {
+                CubicLight.onBlockChanged(cube, lx, ly, lz, oldState, payload.state(), CUBES::get);
+            }
             Listener current = listener;
             if (current != null) {
                 current.blockUpdated(pos.getX(), pos.getY(), pos.getZ());
@@ -72,7 +80,14 @@ public final class CubicClientCubes {
         if (cube == null) {
             return false;
         }
-        cube.setBlockState(x & (LevelCube.SIZE - 1), y & (LevelCube.SIZE - 1), z & (LevelCube.SIZE - 1), state);
+        int lx = x & (LevelCube.SIZE - 1);
+        int ly = y & (LevelCube.SIZE - 1);
+        int lz = z & (LevelCube.SIZE - 1);
+        BlockState oldState = cube.getBlockState(lx, ly, lz);
+        cube.setBlockState(lx, ly, lz, state);
+        if (oldState != state) {
+            CubicLight.onBlockChanged(cube, lx, ly, lz, oldState, state, CUBES::get);
+        }
         Listener current = listener;
         if (current != null) {
             current.blockUpdated(x, y, z);

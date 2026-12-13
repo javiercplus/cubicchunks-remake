@@ -259,6 +259,29 @@ public class LevelCube implements CubeAccess {
         return this.pos.getY();
     }
 
+    /** Block light nibble at cube-local coordinates {@code [0, SIZE)}. */
+    public int getBlockLightAt(int localX, int localY, int localZ) {
+        DataLayer layer = this.blockLight[Coords.blockToIndex(localX, localY, localZ)];
+        return layer == null ? 0 : layer.get(localX & SECTION_MASK, localY & SECTION_MASK, localZ & SECTION_MASK);
+    }
+
+    /** Writes a block light nibble at cube-local coordinates, allocating the layer on demand. */
+    public void setBlockLightAt(int localX, int localY, int localZ, int value) {
+        int index = Coords.blockToIndex(localX, localY, localZ);
+        DataLayer layer = this.blockLight[index];
+        if (layer == null) {
+            layer = new DataLayer();
+            this.blockLight[index] = layer;
+        }
+        layer.set(localX & SECTION_MASK, localY & SECTION_MASK, localZ & SECTION_MASK, value & 0xF);
+    }
+
+    /** Sky light nibble at cube-local coordinates {@code [0, SIZE)}. */
+    public int getSkyLightAt(int localX, int localY, int localZ) {
+        DataLayer layer = this.skyLight[Coords.blockToIndex(localX, localY, localZ)];
+        return layer == null ? 0 : layer.get(localX & SECTION_MASK, localY & SECTION_MASK, localZ & SECTION_MASK);
+    }
+
     public DataLayer getBlockLight(int sectionX, int sectionY, int sectionZ) {
         return this.blockLight[sectionIndex(sectionX, sectionY, sectionZ)];
     }

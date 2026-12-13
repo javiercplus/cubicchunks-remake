@@ -2,10 +2,13 @@ package io.github.opencubicchunks.cubicchunks.network;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 
+import io.github.opencubicchunks.cubicchunks.server.level.CubicRenderMath;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
 import net.minecraft.SharedConstants;
@@ -38,6 +41,56 @@ class CubicClientCubesTest {
     @AfterEach
     void clear() {
         CubicClientCubes.clear();
+        CubicClientCubes.setListener(null);
+    }
+
+    @Test
+    void blockUpdatesAtDeepYDriveImmediateSectionRebuild() {
+        // Y=-1148 -> cube Y -36 (origin -1152), section Y -72, local y 4.
+        int y = -1148;
+        CloPos pos = CloPos.cube(16 >> 5, y >> 5, 16 >> 5);
+        LevelCube cube = new LevelCube(pos, factory);
+        CubicClientCubes.accept(new CubePayload(cube));
+
+        List<int[]> updated = new ArrayList<>();
+        CubicClientCubes.setListener(new CubicClientCubes.Listener() {
+            @Override public void cubeReceived(LevelCube received) {
+            }
+
+            @Override public void cubeDropped(long cloPos) {
+            }
+
+            @Override public void blockUpdated(int x, int by, int z) {
+                updated.add(new int[] {x, by, z});
+            }
+        });
+
+        BlockState gold = Blocks.GOLD_BLOCK.defaultBlockState();
+        assertTrue(CubicClientCubes.setBlockLocal(16, y, 16, gold),
+                "local prediction must apply to a loaded cube");
+        assertEquals(1, updated.size());
+        assertEquals(16, updated.get(0)[0]);
+        assertEquals(y, updated.get(0)[1]);
+        assertEquals(16, updated.get(0)[2]);
+
+        assertEquals(gold, cube.getBlockState(16, y & 31, 16));
+
+        CubicClientCubes.applyBlockUpdate(new CubeBlockUpdatePayload(new BlockPos(16, y, 16),
+                Blocks.AIR.defaultBlockState()));
+        assertEquals(2, updated.size(), "server confirmation must also notify the renderer");
+        assertEquals(Blocks.AIR, cube.getBlockState(16, y & 31, 16).getBlock());
+
+        // The renderer must recompile this section plus the x=16/z=16 face neighbours.
+        int[][] sections = CubicRenderMath.affectedSectionCoords(16, y, 16);
+        assertEquals(4, sections.length);
+        java.util.Set<String> got = new java.util.HashSet<>();
+        for (int[] s : sections) {
+            got.add(s[0] + "," + s[1] + "," + s[2]);
+        }
+        assertTrue(got.contains("1,-72,1"), "block's own section");
+        assertTrue(got.contains("0,-72,1"), "x- neighbour");
+        assertTrue(got.contains("1,-72,0"), "z- neighbour");
+        assertTrue(got.contains("0,-72,0"), "corner neighbour");
     }
 
     @Test

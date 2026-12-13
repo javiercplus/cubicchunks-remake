@@ -1197,3 +1197,91 @@ CUBICCHUNKS_CLIENT ... compiledSections=98 highCaptured=true lowCaptured=true
 
 The `-200` frame is naturally dark (no full 3D light engine yet) but not
 uniformly black. 0 `Mixin apply failed`, 0 render-tick exceptions.
+
+## Cubic rendering polish: light, instant edits, bounded spawn (done)
+
+This slice fixes the three gameplay gaps reported outside `[-64, 320)` on the
+vanilla renderer (Sodium dropped). `javap` confirmed that `getBrightness`,
+`getRawBrightness`, `getBiome` and `getNoiseBiome` are **interface default
+methods** on `BlockAndLightGetter`/`LevelReader` that `Level` never overrides, so
+they are reimplemented directly on `Level`.
+
+### FASE 1 — real light outside the vanilla range
+
+- `CubicLightMath` (common, pure, 5 tests): sky `15` above the ceiling, stored
+  nibble below; block light from the cube nibble; vanilla raw brightness.
+- `MixinLevel` now **adds** `getBrightness`, `getRawBrightness`, `getBiome` and
+  `getNoiseBiome` overrides:
+  - `SKY` → `15` for `y >= getMaxY()`, cube nibble below (entities/blocks are no
+    longer black above the clouds).
+  - `BLOCK` → `LevelCube` block-light nibble (server `CubeMap` / client
+    `CubicClientCubes`, via the new `cc_peekCubeFor`, which never forces
+    generation).
+  - `getBiome`/`getNoiseBiome` → stored cube biome (falls back to a clamped
+    vanilla lookup when no cube is loaded).
+- `CubicLight` (game): incremental add/remove BFS for block-light emitters
+  (torch/lava/glowstone/lantern) across **loaded** cubes, wired into
+  `CubeMap.setBlock` and `CubicClientCubes.setBlockLocal`/`applyBlockUpdate`.
+  Bounded by a 200k-iteration guard; opaque blocks (`getLightDampening() >= 15`)
+  are not traversed.
+- `LevelCube` gained `getBlockLightAt`/`setBlockLightAt`/`getSkyLightAt`.
+
+Live dedicated-server proof (Forge and Fabric):
+
+```
+CUBICCHUNKS_LIGHT sky(0,500,0)=15 sky(0,-128,0)=0 block(0,500,0)=0 levelBiome(0,-128,0)=deep_dark
+CUBICCHUNKS_LIGHT torch@(0,501,0) neighborBlockLight(1,501,0)=13
+```
+
+### FASE 2 — instant break/place
+
+- Client: `MixinLevel.setBlock` already routes local predictions to
+  `CubicClientCubes.setBlockLocal`, whose listener marks the section at
+  `isDirtyFromPlayer=true` → `LevelRenderer.compileSections` rebuilds it on the
+  next frame (sync compile for the nearby/player-affected priority).
+- Server: `CubeMap.setBlock` now captures the old state, propagates light, and
+  `broadcastBlockUpdate` sends `CubeBlockUpdatePayload` to every observer **and**
+  any other player within 96 blocks (3D) as a safety net, so the breaking/placing
+  player always gets the confirmation even if their tracking view is stale.
+- `CubicClientCubes.applyBlockUpdate` now also re-propagates light when the
+  authoritative state arrives.
+- **Out-of-range mesh rebuild is now forced synchronously.** Marking a section
+  dirty was not enough: `LevelRenderer.compileSections` only compiles sections
+  gathered into `LevelRenderState.sectionUpdateRenderStates` for that frame, so
+  cubic sections stayed stale until the next visibility/occlusion pass (i.e.
+  until the player moved). `CubicRenderMath.affectedSectionCoords(x,y,z)` returns
+  the block's section plus any face neighbour (`local == 0/15`), and
+  `CubicRenderSections.forceRebuild(level,x,y,z)` calls
+  `RenderSection.compileSync(RenderRegionCache.createRegion(level,node))` for each
+  tracked section. `createCompileTask` cancels in-flight async tasks, so the new
+  mesh (built from the live `CubicClientCubes` data via
+  `MixinRenderSectionRegion`) is uploaded on the next frame without moving.
+  Wired from `CubicClientHooks.blockUpdated` for both local prediction and server
+  confirmation.
+
+### FASE 3 — bounded 3D spawn/despawn
+
+- `CubicSpawnMath` (common, pure, 4 tests): spawn shell `[24, 64]` (Euclidean 3D),
+  despawn beyond `80`, strict `35` mobs/player cap.
+- `CubeMap.tick()` every 20 ticks runs `tickNaturalSpawn()`: for each player under
+  the cap, sample up to 8 points in the spherical shell, require a loaded cube,
+  air above a solid floor, block light `<= 7`, then use
+  `ChunkGenerator.getMobsAt(..., MONSTER, pos)` (biome + structure aware) and
+  `EntityType.spawn(level, pos, NATURAL)`; at most one mob per player per pass.
+  Wrapped so a single bad sample can never crash the tick.
+- `despawnDistantMobs()` keeps discarding non-persistent cubic mobs beyond 80
+  blocks (3D) or in unloaded cubes.
+- Spawn eggs work at any Y because `handleUseItemOn`/`handleUseItemOn` min/max
+  redirects, `Level.isInWorldBounds` and `getBiome` are all cubic-aware.
+
+### Validation
+
+- `common` tests pass (added `CubicLightMathTest`, `CubicSpawnMathTest`, and the
+  `affectedSectionCoords` cases in `CubicRenderMathTest`).
+- `forge`/`fabric` `build` green; game tests include `CubicLightTest`
+  (torch propagation, cross-cube spill, biome holder) and a
+  `CubicClientCubesTest` case at `Y=-1148` proving `setBlockLocal` and
+  `applyBlockUpdate` notify the renderer and resolve to the exact section set
+  recompiled immediately.
+- Headless `runServer` (Forge + Fabric): `Done`, 0 `Mixin apply failed`, 0
+  exceptions, persistence `PASS`, and the `CUBICCHUNKS_LIGHT` lines above.

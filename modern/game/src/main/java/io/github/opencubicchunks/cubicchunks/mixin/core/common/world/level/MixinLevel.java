@@ -2,17 +2,25 @@ package io.github.opencubicchunks.cubicchunks.mixin.core.common.world.level;
 
 import io.github.opencubicchunks.cc_core.api.CubicConstants;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
+import io.github.opencubicchunks.cubicchunks.util.CubicLightMath;
 import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubeMap;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubicChunkMapHolder;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.material.FluidState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -162,6 +170,110 @@ public abstract class MixinLevel {
         }
         int shift = CubicConstants.SIZE_BITS;
         return CubicClientCubes.get(CloPos.cube(pos.getX() >> shift, y >> shift, pos.getZ() >> shift).asLong());
+    }
+
+    /**
+     * Loaded cube for a position outside the vanilla range, without forcing generation.
+     * Server reads go through the {@code CubeMap}; client reads go through the streamed
+     * {@link CubicClientCubes} cache. Returns {@code null} for in-range positions.
+     */
+    @Unique
+    private LevelCube cc_peekCubeFor(BlockPos pos) {
+        Object self = this;
+        Level level = (Level) self;
+        int y = pos.getY();
+        if (y >= level.getMinY() && y < level.getMaxY()) {
+            return null;
+        }
+        int shift = CubicConstants.SIZE_BITS;
+        CloPos cloPos = CloPos.cube(pos.getX() >> shift, y >> shift, pos.getZ() >> shift);
+        if (self instanceof ServerLevel) {
+            CubeMap map = this.cc_cubeMapFor(y);
+            return map == null ? null : map.peekLoadedCube(cloPos);
+        }
+        return CubicClientCubes.get(cloPos.asLong());
+    }
+
+    // ---- FASE 1: real light + biome for cubic positions -------------------------------
+
+    /**
+     * Overrides the {@code BlockAndLightGetter.getBrightness} default so entity/block
+     * models outside {@code [minY, maxY)} are no longer rendered black. This becomes a
+     * real override on {@code Level}, covering both {@code ClientLevel} and
+     * {@code ServerLevel}.
+     */
+    public int getBrightness(LightLayer layer, BlockPos pos) {
+        Level level = (Level) (Object) this;
+        if (CubicRuntime.isCubicEnabled()) {
+            int y = pos.getY();
+            if (y < level.getMinY() || y >= level.getMaxY()) {
+                LevelCube cube = this.cc_peekCubeFor(pos);
+                int lx = pos.getX() & (LevelCube.SIZE - 1);
+                int ly = y & (LevelCube.SIZE - 1);
+                int lz = pos.getZ() & (LevelCube.SIZE - 1);
+                if (layer == LightLayer.SKY) {
+                    int nibble = cube == null ? 0 : cube.getSkyLightAt(lx, ly, lz);
+                    return CubicLightMath.skyBrightness(y, level.getMinY(), level.getMaxY(), cube != null, nibble);
+                }
+                int nibble = cube == null ? 0 : cube.getBlockLightAt(lx, ly, lz);
+                return CubicLightMath.blockBrightness(cube != null, nibble);
+            }
+        }
+        return level.getLightEngine().getLayerListener(layer).getLightValue(pos);
+    }
+
+    public int getRawBrightness(BlockPos pos, int ambientDarkening) {
+        Level level = (Level) (Object) this;
+        if (CubicRuntime.isCubicEnabled()) {
+            int y = pos.getY();
+            if (y < level.getMinY() || y >= level.getMaxY()) {
+                int sky = this.getBrightness(LightLayer.SKY, pos);
+                int block = this.getBrightness(LightLayer.BLOCK, pos);
+                return CubicLightMath.rawBrightness(sky, block, ambientDarkening);
+            }
+        }
+        return level.getLightEngine().getRawBrightness(pos, ambientDarkening);
+    }
+
+    /** Routes biome lookups outside the vanilla range to the stored cube biome. */
+    public Holder<Biome> getBiome(BlockPos pos) {
+        Level level = (Level) (Object) this;
+        if (CubicRuntime.isCubicEnabled()) {
+            int y = pos.getY();
+            if (y < level.getMinY() || y >= level.getMaxY()) {
+                LevelCube cube = this.cc_peekCubeFor(pos);
+                if (cube != null) {
+                    return cube.getBiomeAt(pos.getX() & (LevelCube.SIZE - 1), y & (LevelCube.SIZE - 1),
+                            pos.getZ() & (LevelCube.SIZE - 1));
+                }
+                int clampedY = Mth.clamp(y, level.getMinY(), level.getMaxY() - 1);
+                return level.getBiomeManager().getBiome(new BlockPos(pos.getX(), clampedY, pos.getZ()));
+            }
+        }
+        return level.getBiomeManager().getBiome(pos);
+    }
+
+    /** Routes quart-space biome lookups (generation/spawn) to the stored cube biome. */
+    public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ) {
+        Level level = (Level) (Object) this;
+        int resolvedQuartY = quartY;
+        if (CubicRuntime.isCubicEnabled()) {
+            int blockY = quartY << 2;
+            if (blockY < level.getMinY() || blockY >= level.getMaxY()) {
+                int blockX = quartX << 2;
+                int blockZ = quartZ << 2;
+                LevelCube cube = this.cc_peekCubeFor(new BlockPos(blockX, blockY, blockZ));
+                if (cube != null) {
+                    return cube.getBiomeAt(blockX & (LevelCube.SIZE - 1), blockY & (LevelCube.SIZE - 1),
+                            blockZ & (LevelCube.SIZE - 1));
+                }
+                resolvedQuartY = Mth.clamp(quartY, level.getMinY() >> 2, (level.getMaxY() - 1) >> 2);
+            }
+        }
+        ChunkAccess chunk = level.getChunk(QuartPos.toSection(quartX), QuartPos.toSection(quartZ),
+                ChunkStatus.BIOMES, false);
+        return chunk == null ? level.getUncachedNoiseBiome(quartX, resolvedQuartY, quartZ)
+                : chunk.getNoiseBiome(quartX, resolvedQuartY, quartZ);
     }
 
     @Unique

@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -20,6 +21,8 @@ import io.github.opencubicchunks.cubicchunks.server.level.CubeTrackingView;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicPlayerTracker;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicTicketStorage;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicTicketType;
+import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
+import io.github.opencubicchunks.cubicchunks.util.CubicSpawnMath;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.storage.CubeRegionStorage;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.storage.CubeWriteQueue;
@@ -31,10 +34,19 @@ import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.util.random.WeightedList;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.NoiseColumn;
+import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.MobSpawnSettings;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -44,8 +56,6 @@ import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.Mob;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -158,6 +168,7 @@ public class CubeMap {
         this.unloadDistantCubes();
         if (this.level.getGameTime() % 20L == 0L) {
             this.despawnDistantMobs();
+            this.tickNaturalSpawn();
         }
         var iterator = this.pendingCubeUnloads.long2ObjectEntrySet().fastIterator();
         while (iterator.hasNext()) {
@@ -276,6 +287,10 @@ public class CubeMap {
 
     public boolean hasLoadedCube(CloPos pos) {
         return this.loadedCubes.containsKey(pos.asLong());
+    }
+
+    public LevelCube peekLoadedCube(CloPos pos) {
+        return this.loadedCubes.get(pos.asLong());
     }
 
     public int pendingGenerationCount() {
@@ -748,6 +763,114 @@ public class CubeMap {
     }
 
     /**
+     * Lightweight 3D natural spawn pass for cubic terrain (outside the vanilla range).
+     * Mobs only appear in the spherical shell {@code [24, 64]} around a player, inside a
+     * cube that is already loaded, on a solid floor with no block light, and only while
+     * that player is under the per-player mob cap within 80 blocks. Together with
+     * {@link #despawnDistantMobs()} this keeps infinite vertical caves from filling up
+     * with entities.
+     */
+    private void tickNaturalSpawn() {
+        if (!CubicRuntime.isCubicEnabled()) {
+            return;
+        }
+        List<ServerPlayer> players = this.level.players();
+        if (players.isEmpty() || this.loadedCubes.isEmpty()) {
+            return;
+        }
+        ServerChunkCache chunkCache = (ServerChunkCache) this.level.getChunkSource();
+        ChunkGenerator generator = chunkCache.getGenerator();
+        StructureManager structures = this.level.structureManager();
+        RandomSource random = this.level.getRandom();
+        int minY = this.level.getMinY();
+        int maxY = this.level.getMaxY();
+        List<Entity> allEntities = new ArrayList<>();
+        for (Entity entity : this.level.getAllEntities()) {
+            allEntities.add(entity);
+        }
+        for (ServerPlayer player : players) {
+            if (!CubicSpawnMath.belowMobCap(this.countMobsWithin(player, allEntities))) {
+                continue;
+            }
+            for (int attempt = 0; attempt < SPAWN_ATTEMPTS_PER_PASS; attempt++) {
+                double dx = random.nextDouble() * 2.0D - 1.0D;
+                double dy = random.nextDouble() * 2.0D - 1.0D;
+                double dz = random.nextDouble() * 2.0D - 1.0D;
+                double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+                if (length < 1.0E-4D) {
+                    continue;
+                }
+                double radius = CubicSpawnMath.SPAWN_MIN
+                        + random.nextDouble() * (CubicSpawnMath.SPAWN_MAX - CubicSpawnMath.SPAWN_MIN);
+                double ox = dx / length * radius;
+                double oy = dy / length * radius;
+                double oz = dz / length * radius;
+                if (!CubicSpawnMath.withinSpawnShell(ox, oy, oz)) {
+                    continue;
+                }
+                int x = Mth.floor(player.getX() + ox);
+                int y = Mth.floor(player.getY() + oy);
+                int z = Mth.floor(player.getZ() + oz);
+                if (y >= minY && y < maxY) {
+                    continue; // in-range spawning stays with vanilla
+                }
+                BlockPos pos = new BlockPos(x, y, z);
+                LevelCube cube = this.loadedCubes.get(this.cloPosForBlock(pos).asLong());
+                if (cube == null) {
+                    continue;
+                }
+                BlockPos below = pos.below();
+                if (!this.loadedCubes.containsKey(this.cloPosForBlock(below).asLong())) {
+                    continue; // avoid forcing a synchronous cube load just to read the floor
+                }
+                if (!this.level.getBlockState(pos).isAir()
+                        || !this.level.getBlockState(below).isSolidRender()) {
+                    continue;
+                }
+                int blockLight = cube.getBlockLightAt(x & (LevelCube.SIZE - 1), y & (LevelCube.SIZE - 1),
+                        z & (LevelCube.SIZE - 1));
+                if (blockLight > 7) {
+                    continue; // lit caves don't spawn monsters
+                }
+                try {
+                    WeightedList<MobSpawnSettings.SpawnerData> mobs =
+                            generator.getMobsAt(this.level, structures, MobCategory.MONSTER, pos);
+                    Optional<MobSpawnSettings.SpawnerData> pick = mobs.getRandom(random);
+                    if (pick.isEmpty()) {
+                        continue;
+                    }
+                    EntityType<?> type = pick.get().type();
+                    if (type.spawn(this.level, pos, EntitySpawnReason.NATURAL) != null) {
+                        break; // at most one mob per player per pass
+                    }
+                } catch (RuntimeException e) {
+                    // Never let a single spawn sample crash the server tick.
+                    LOGGER.debug("Skipping cubic spawn at {}", pos, e);
+                }
+            }
+        }
+    }
+
+    private static final int SPAWN_ATTEMPTS_PER_PASS = 8;
+
+    private int countMobsWithin(ServerPlayer player, List<Entity> allEntities) {
+        double radiusSq = (double) CubicSpawnMath.DESPAWN_RADIUS * CubicSpawnMath.DESPAWN_RADIUS;
+        int count = 0;
+        for (Entity entity : allEntities) {
+            if (!(entity instanceof Mob)) {
+                continue;
+            }
+            double dx = entity.getX() - player.getX();
+            double dy = entity.getY() - player.getY();
+            double dz = entity.getZ() - player.getZ();
+            if (dx * dx + dy * dy + dz * dz <= radiusSq) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
      * Despawns non-persistent mobs that live outside the vanilla range and are farther than 80
      * blocks (3D) from every player, or whose cube is no longer loaded. Prevents infinite
      * vertical caves from accumulating entities and spiking CPU/RAM.
@@ -926,11 +1049,46 @@ public class CubeMap {
     public boolean setBlock(BlockPos pos, BlockState state) {
         CloPos cloPos = this.cloPosForBlock(pos);
         LevelCube cube = this.getOrCreateCubeLightweight(cloPos);
-        cube.setBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ()), state);
-        for (ServerPlayer player : this.getPlayers(cloPos)) {
+        int lx = local(pos.getX());
+        int ly = local(pos.getY());
+        int lz = local(pos.getZ());
+        BlockState oldState = cube.getBlockState(lx, ly, lz);
+        cube.setBlockState(lx, ly, lz, state);
+        if (oldState != state) {
+            CubicLight.onBlockChanged(cube, lx, ly, lz, oldState, state, this::loadedCube);
+        }
+        this.broadcastBlockUpdate(pos, state);
+        return true;
+    }
+
+    /** @return the loaded cube for a key, or {@code null} (never generates on the server thread). */
+    private LevelCube loadedCube(long cloPosAsLong) {
+        return this.loadedCubes.get(cloPosAsLong);
+    }
+
+    /**
+     * Sends the new block state to every observing player and, as a safety net, to any
+     * other player within 96 blocks (3D) so a breaking/placing player always receives the
+     * confirmation even if their tracking view is momentarily stale.
+     */
+    private void broadcastBlockUpdate(BlockPos pos, BlockState state) {
+        CloPos cloPos = this.cloPosForBlock(pos);
+        List<ServerPlayer> observers = this.getPlayers(cloPos);
+        for (ServerPlayer player : observers) {
             CubicNetworking.sendBlockUpdate(player, pos, state);
         }
-        return true;
+        double radiusSq = 96.0D * 96.0D;
+        for (ServerPlayer player : this.level.players()) {
+            if (observers.contains(player)) {
+                continue;
+            }
+            double dx = player.getX() - (pos.getX() + 0.5D);
+            double dy = player.getY() - (pos.getY() + 0.5D);
+            double dz = player.getZ() - (pos.getZ() + 0.5D);
+            if (dx * dx + dy * dy + dz * dz <= radiusSq) {
+                CubicNetworking.sendBlockUpdate(player, pos, state);
+            }
+        }
     }
 
     /**

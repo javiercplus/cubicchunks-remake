@@ -124,6 +124,12 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
             boolean edge = CubicRenderMath.touchesSectionEdge(CubicRenderMath.localOf(x),
                     CubicRenderMath.localOf(y), CubicRenderMath.localOf(z));
             CubicRenderSections.markDirty(sx, sy, sz, edge);
+            // Compile the affected section(s) now, instead of waiting for the next
+            // visibility/occlusion pass (which only re-triggers when the player moves).
+            // compileSync must run on the client/render thread.
+            if (Thread.currentThread() == Minecraft.getInstance().getRunningThread()) {
+                CubicRenderSections.forceRebuild(level, x, y, z);
+            }
         }
     }
 

@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -219,6 +220,19 @@ public final class CubicSmoke {
                 highAir, surf90, surf70, surf63, surf60, mid40, mid0, deep64, deep128, deep200);
         LOGGER.info("CUBICCHUNKS_SMOKE biome @(0,60,0)={} @(0,-128,0)={}",
                 map.getBiome(new BlockPos(0, 60, 0)), map.getBiome(new BlockPos(0, -128, 0)));
+        // Level-level overrides (MixinLevel) used by the entity renderer and spawn checks.
+        int skyHigh = level.getBrightness(LightLayer.SKY, new BlockPos(0, 500, 0));
+        int skyLow = level.getBrightness(LightLayer.SKY, new BlockPos(0, -128, 0));
+        int blockHigh = level.getBrightness(LightLayer.BLOCK, new BlockPos(0, 500, 0));
+        LOGGER.info("CUBICCHUNKS_LIGHT sky(0,500,0)={} sky(0,-128,0)={} block(0,500,0)={} levelBiome(0,-128,0)={}",
+                skyHigh, skyLow, blockHigh, level.getBiome(new BlockPos(0, -128, 0)));
+        // End-to-end emitter check: Level.setBlock -> CubeMap -> CubicLight -> Level.getBrightness.
+        BlockPos torchPos = new BlockPos(0, 501, 0);
+        BlockState torchBefore = level.getBlockState(torchPos);
+        level.setBlock(torchPos, Blocks.TORCH.defaultBlockState(), 3);
+        int torchNeighbor = level.getBrightness(LightLayer.BLOCK, new BlockPos(1, 501, 0));
+        level.setBlock(torchPos, torchBefore, 3);
+        LOGGER.info("CUBICCHUNKS_LIGHT torch@(0,501,0) neighborBlockLight(1,501,0)={}", torchNeighbor);
         BlockState last = null;
         int changes = 0;
         for (int y = 120; y >= -64 && changes < 10; y--) {

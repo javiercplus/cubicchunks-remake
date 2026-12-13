@@ -9,7 +9,10 @@ import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.SectionUpdateTracker;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh;
+import net.minecraft.client.renderer.chunk.RenderRegionCache;
+import net.minecraft.client.renderer.chunk.RenderSectionRegion;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.core.SectionPos;
@@ -109,6 +112,52 @@ public final class CubicRenderSections {
 
     public static SectionUpdateTracker.SectionDirtyState getDirtyState(long node) {
         return DIRTY.get(node);
+    }
+
+    private static int forcedRebuilds;
+
+    /**
+     * Rebuilds the affected out-of-range section(s) immediately (synchronously, on the
+     * client thread) instead of waiting for the next visibility/occlusion pass. This is
+     * what makes a broken/placed block outside {@code [-64, 320)} update its mesh on the
+     * same frame even though the section is not part of the vanilla rotating storage.
+     *
+     * <p>The section's own {@code RenderSection} plus any neighbour the block touches
+     * (local coord {@code 0}/{@code 15}) is recompiled. Only sections already tracked in
+     * {@link #SECTIONS} are touched; untracked neighbours will be built when they first
+     * become visible.</p>
+     */
+    public static void forceRebuild(ClientLevel level, int blockX, int blockY, int blockZ) {
+        if (level == null) {
+            return;
+        }
+        if (dispatcher() == null) {
+            return;
+        }
+        int[][] coords = CubicRenderMath.affectedSectionCoords(blockX, blockY, blockZ);
+        RenderRegionCache cache = null;
+        for (int[] coord : coords) {
+            long node = SectionPos.asLong(coord[0], coord[1], coord[2]);
+            SectionRenderDispatcher.RenderSection section = SECTIONS.get(node);
+            if (section == null) {
+                continue;
+            }
+            if (cache == null) {
+                // Fresh cache per update so a change is never meshed from a stale copy.
+                cache = new RenderRegionCache();
+            }
+            try {
+                RenderSectionRegion region = cache.createRegion(level, node);
+                section.compileSync(region);
+                forcedRebuilds++;
+            } catch (RuntimeException e) {
+                LOGGER.debug("CubicChunks could not force-rebuild section {}", node, e);
+            }
+        }
+    }
+
+    public static int forcedRebuildCount() {
+        return forcedRebuilds;
     }
 
     public static boolean hasAllNeighbors(long node) {
