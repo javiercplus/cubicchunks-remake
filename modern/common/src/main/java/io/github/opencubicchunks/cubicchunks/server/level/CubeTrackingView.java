@@ -70,10 +70,20 @@ public final class CubeTrackingView {
     }
 
     public boolean contains(int x, int y, int z) {
-        return !this.isEmpty()
-                && Math.abs(x - this.centerX) <= this.horizontalDistance
-                && Math.abs(y - this.centerY) <= this.verticalDistance
-                && Math.abs(z - this.centerZ) <= this.horizontalDistance;
+        if (this.isEmpty()) {
+            return false;
+        }
+        double nx = (double) (x - this.centerX) / this.horizontalDistance;
+        double nz = (double) (z - this.centerZ) / this.horizontalDistance;
+        double ny;
+        if (this.verticalDistance == 0) {
+            ny = (y == this.centerY) ? 0.0D : Double.POSITIVE_INFINITY;
+        } else {
+            ny = (double) (y - this.centerY) / this.verticalDistance;
+        }
+        // Ellipsoid: horizontal semi-axes = horizontalDistance, vertical = verticalDistance.
+        // This drops the unreachable box corners (~48% of a large cube).
+        return nx * nx + ny * ny + nz * nz <= 1.0D + 1.0E-9D;
     }
 
     public boolean contains(CloPos pos) {
@@ -87,7 +97,9 @@ public final class CubeTrackingView {
         for (int x = this.centerX - this.horizontalDistance; x <= this.centerX + this.horizontalDistance; x++) {
             for (int y = this.centerY - this.verticalDistance; y <= this.centerY + this.verticalDistance; y++) {
                 for (int z = this.centerZ - this.horizontalDistance; z <= this.centerZ + this.horizontalDistance; z++) {
-                    action.accept(CloPos.cube(x, y, z));
+                    if (this.contains(x, y, z)) {
+                        action.accept(CloPos.cube(x, y, z));
+                    }
                 }
             }
         }
@@ -97,9 +109,17 @@ public final class CubeTrackingView {
         if (this.isEmpty()) {
             return 0;
         }
-        int side = 2 * this.horizontalDistance + 1;
-        int height = 2 * this.verticalDistance + 1;
-        return side * side * height;
+        int count = 0;
+        for (int x = this.centerX - this.horizontalDistance; x <= this.centerX + this.horizontalDistance; x++) {
+            for (int y = this.centerY - this.verticalDistance; y <= this.centerY + this.verticalDistance; y++) {
+                for (int z = this.centerZ - this.horizontalDistance; z <= this.centerZ + this.horizontalDistance; z++) {
+                    if (this.contains(x, y, z)) {
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
     }
 
     /**

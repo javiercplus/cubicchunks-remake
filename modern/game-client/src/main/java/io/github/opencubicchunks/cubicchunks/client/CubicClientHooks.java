@@ -91,7 +91,7 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
                 }
             }
         }
-        LOGGER.info("CubicChunks client received cube {} (sections y={}, outOfRange={})",
+        LOGGER.debug("CubicChunks client received cube {} (sections y={}, outOfRange={})",
                 pos, sectionY, outOfRange);
     }
 
@@ -105,7 +105,7 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
         if (level == null) {
             return;
         }
-        LOGGER.info("CubicChunks client dropped cube {} (sections y={})",
+        LOGGER.debug("CubicChunks client dropped cube {} (sections y={})",
                 pos, pos.getY() * LevelCube.SECTIONS_PER_AXIS);
     }
 

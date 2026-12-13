@@ -1285,3 +1285,44 @@ CUBICCHUNKS_LIGHT torch@(0,501,0) neighborBlockLight(1,501,0)=13
   recompiled immediately.
 - Headless `runServer` (Forge + Fabric): `Done`, 0 `Mixin apply failed`, 0
   exceptions, persistence `PASS`, and the `CUBICCHUNKS_LIGHT` lines above.
+
+## Crosshair raycast + reactive spherical streaming (done)
+
+Two live-test issues remained: breaking needed physical contact, and crossing a cube
+border dumped up to 125 cubes in one tick.
+
+### Raycast (`ClipContext` / crosshair)
+
+`javap` on `BlockGetter` shows `clip(ClipContext)` is a default method that calls
+`traverseBlocks(...)` → a lambda that reads `this.getBlockState(pos)` and
+`this.getFluidState(pos)` (virtual, on the `Level`). `Entity.pick` calls
+`level.clip(...)`. Because `MixinLevel` routes `getBlockState`/`getFluidState` to
+`CubeMap`/`CubicClientCubes` outside `[-64, 320)`, the crosshair already sees cubic
+blocks. Verified live and in tests:
+
+```
+CUBICCHUNKS_CLIP y600 type=BLOCK pos=(1,600,1) dist=3.5 | y-1149 type=BLOCK pos=(1,-1149,1) dist=3.5
+```
+
+So blocks are breakable at the normal 4.5–5 block reach; the earlier "only at
+distance 0" was the streaming churn (a neighbour cube briefly missing → AIR → MISS).
+A new `CubeRaycastTest` (game, runs under both loaders) drives the real
+`BlockGetter.clip` against a cube and asserts `BLOCK` at ~3.5 blocks at `Y=-1149`.
+
+### Reactive streaming (`CubeTrackingView` + `CubeMap`)
+
+- **Spherical/ellipsoidal view**: `CubeTrackingView.contains` now uses
+  `(dx/H)² + (dy/V)² + (dz/H)² <= 1` instead of a rigid box, dropping the box
+  corners. `forEach`/`volume`/`difference` follow the same shape.
+- **Bounded vertical radius**: `CubeMap.updatePlayerPosition` uses horizontal =
+  configured radius, vertical = **±2 cubes** normally and **±4 cubes** only when
+  `|deltaMovement.y| > 0.35` (falling/flying fast).
+- **Per-tick streaming budget**: added cubes are queued per player and
+  `drainStreamQueues` sends at most **6 cubes/tick**, ordered by
+  `CubicStreamMath.score` (3D distance biased toward the look vector). Generated
+  cubes are enqueued the same way, and `MAX_IN_FLIGHT` is now **4**.
+- Generation queue sorting uses the same distance+look priority.
+- Client per-cube `received`/`dropped` logs are now `DEBUG` to cut the spam.
+
+`CubeTrackingViewTest` and `CubicStreamMathTest` cover the sphere, the independent
+vertical cap, difference semantics, and proximity/look ordering.

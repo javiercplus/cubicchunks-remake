@@ -18,11 +18,15 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -203,6 +207,31 @@ public final class CubicSmoke {
         }
     }
 
+    private static void logClip(ServerLevel level) {
+        // Raycast (BlockGetter.clip -> Level.getBlockState -> CubeMap) at an out-of-range Y.
+        BlockPos high = new BlockPos(1, 600, 1);
+        BlockPos deep = new BlockPos(1, -1149, 1);
+        level.setBlock(high, Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(deep, Blocks.STONE.defaultBlockState(), 3);
+        // Carve a short air corridor so the deep ray has to travel ~3.5 blocks.
+        for (int z = 2; z <= 5; z++) {
+            level.setBlock(new BlockPos(1, -1149, z), Blocks.AIR.defaultBlockState(), 3);
+        }
+        ClipContext highCtx = new ClipContext(new Vec3(1.5D, 600.5D, 5.5D), new Vec3(1.5D, 600.5D, -2.5D),
+                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty());
+        ClipContext deepCtx = new ClipContext(new Vec3(1.5D, -1148.5D, 5.5D), new Vec3(1.5D, -1148.5D, -2.5D),
+                ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, CollisionContext.empty());
+        BlockHitResult highHit = level.clip(highCtx);
+        BlockHitResult deepHit = level.clip(deepCtx);
+        LOGGER.info("CUBICCHUNKS_CLIP y600 type={} pos={} dist={} | y-1149 type={} pos={} dist={}",
+                highHit.getType(), highHit.getBlockPos(),
+                highHit.getType() == net.minecraft.world.phys.HitResult.Type.MISS ? -1 : highHit.getLocation().distanceTo(highCtx.getFrom()),
+                deepHit.getType(), deepHit.getBlockPos(),
+                deepHit.getType() == net.minecraft.world.phys.HitResult.Type.MISS ? -1 : deepHit.getLocation().distanceTo(deepCtx.getFrom()));
+        level.setBlock(high, Blocks.AIR.defaultBlockState(), 3);
+        level.setBlock(deep, Blocks.AIR.defaultBlockState(), 3);
+    }
+
     private static void logTerrain(ServerLevel level) {
         CubeMap map = ((CubicChunkMapHolder) ((ServerChunkCache) level.getChunkSource()).chunkMap)
                 .cubicchunks$getCubeMap();
@@ -233,6 +262,7 @@ public final class CubicSmoke {
         int torchNeighbor = level.getBrightness(LightLayer.BLOCK, new BlockPos(1, 501, 0));
         level.setBlock(torchPos, torchBefore, 3);
         LOGGER.info("CUBICCHUNKS_LIGHT torch@(0,501,0) neighborBlockLight(1,501,0)={}", torchNeighbor);
+        logClip(level);
         BlockState last = null;
         int changes = 0;
         for (int y = 120; y >= -64 && changes < 10; y--) {

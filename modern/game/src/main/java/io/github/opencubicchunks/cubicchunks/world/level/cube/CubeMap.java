@@ -9,6 +9,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -164,6 +165,7 @@ public class CubeMap {
             this.spawnCubesGenerated = true;
         }
         this.processGenerationQueue();
+        this.drainStreamQueues();
         this.tickRandomBlocks();
         this.unloadDistantCubes();
         if (this.level.getGameTime() % 20L == 0L) {
@@ -211,7 +213,7 @@ public class CubeMap {
         if (candidates.isEmpty()) {
             return;
         }
-        candidates.sort(Comparator.comparingLong(key -> this.nearestPlayerDistanceSq(CloPos.fromLong(key), players)));
+        candidates.sort(Comparator.comparingDouble(key -> this.streamingPriority(players, CloPos.fromLong(key))));
         int capacity = Math.max(1, MAX_IN_FLIGHT - this.inFlight.size());
         int limit = Math.min(capacity, candidates.size());
         for (int i = 0; i < limit; i++) {
@@ -251,14 +253,23 @@ public class CubeMap {
             }
             this.loadedCubes.putIfAbsent(key, cube);
             for (ServerPlayer player : this.getPlayers(pos)) {
-                this.sendCubeToPlayer(player, pos);
+                this.enqueueSend(player, pos);
             }
             LOGGER.debug("CUBICCHUNKS_GEN installed cube {} for {} observer(s)", pos,
                     this.getPlayers(pos).size());
         }
     }
 
-    private static final int MAX_IN_FLIGHT = 8;
+    private static final int MAX_IN_FLIGHT = 4;
+    /** Hard cap on cubes streamed to a single player per server tick. */
+    private static final int MAX_CUBES_SENT_PER_TICK = 6;
+    /** Vertical cube radius during normal movement (±2 cubes = ±64 blocks). */
+    private static final int NORMAL_VERTICAL_DISTANCE = 2;
+    /** Expanded vertical radius while falling/flying fast (±4 cubes). */
+    private static final int FAST_VERTICAL_DISTANCE = 4;
+    private static final double FAST_VERTICAL_THRESHOLD = 0.35D;
+    /** Per-player cubes waiting to be streamed, drained at a fixed per-tick budget. */
+    private final Map<UUID, LongOpenHashSet> streamQueue = new HashMap<>();
 
     private boolean hasObserver(CloPos pos, List<ServerPlayer> players) {
         for (ServerPlayer player : players) {
@@ -270,19 +281,83 @@ public class CubeMap {
         return false;
     }
 
-    private long nearestPlayerDistanceSq(CloPos pos, List<ServerPlayer> players) {
-        long best = Long.MAX_VALUE;
+    /**
+     * Priority for streaming/generation: lower is better. Favours cubes that are close
+     * to a player and roughly in front of their view, so the world fills in from the
+     * player outward instead of in a rigid rectangular burst.
+     */
+    private double streamingPriority(List<ServerPlayer> players, CloPos pos) {
+        double best = Double.MAX_VALUE;
         for (ServerPlayer player : players) {
-            CloPos playerCube = this.cloPosForBlock(player.blockPosition());
-            long dx = pos.getX() - playerCube.getX();
-            long dy = pos.getY() - playerCube.getY();
-            long dz = pos.getZ() - playerCube.getZ();
-            long d = dx * dx + dy * dy + dz * dz;
-            if (d < best) {
-                best = d;
-            }
+            best = Math.min(best, this.streamingPriority(player, pos));
         }
         return best;
+    }
+
+    private double streamingPriority(ServerPlayer player, CloPos pos) {
+        double cx = pos.getX() * (double) LevelCube.SIZE + LevelCube.SIZE * 0.5D;
+        double cy = pos.getY() * (double) LevelCube.SIZE + LevelCube.SIZE * 0.5D;
+        double cz = pos.getZ() * (double) LevelCube.SIZE + LevelCube.SIZE * 0.5D;
+        var look = player.getLookAngle();
+        return io.github.opencubicchunks.cubicchunks.util.CubicStreamMath.score(
+                cx - player.getX(), cy - player.getY(), cz - player.getZ(),
+                look.x, look.y, look.z);
+    }
+
+    private void enqueueSend(ServerPlayer player, CloPos pos) {
+        if (player == null) {
+            return;
+        }
+        this.streamQueue.computeIfAbsent(player.getUUID(), key -> new LongOpenHashSet()).add(pos.asLong());
+    }
+
+    /**
+     * Streams a bounded number of queued cubes to each player per tick, ordered by
+     * distance + look direction. This replaces the old rectangular dump of up to 125
+     * cubes in a single tick.
+     */
+    private void drainStreamQueues() {
+        if (this.streamQueue.isEmpty()) {
+            return;
+        }
+        List<ServerPlayer> players = this.level.players();
+        if (players.isEmpty()) {
+            this.streamQueue.clear();
+            return;
+        }
+        for (ServerPlayer player : players) {
+            LongOpenHashSet queue = this.streamQueue.get(player.getUUID());
+            if (queue == null || queue.isEmpty()) {
+                continue;
+            }
+            CubeTrackingView view = ((CubicPlayerTracker) player).cubicchunks$getCubeTrackingView();
+            List<CloPos> batch = new ArrayList<>(queue.size());
+            for (long key : queue) {
+                batch.add(CloPos.fromLong(key));
+            }
+            batch.sort(Comparator.comparingDouble(pos -> this.streamingPriority(player, pos)));
+            int sent = 0;
+            for (CloPos pos : batch) {
+                if (sent >= MAX_CUBES_SENT_PER_TICK) {
+                    break;
+                }
+                long key = pos.asLong();
+                if (view == null || !view.contains(pos)) {
+                    queue.remove(key); // player moved away before it was sent
+                    continue;
+                }
+                LevelCube cube = this.loadedCubes.get(key);
+                if (cube == null) {
+                    queue.remove(key);
+                    this.pendingGeneration.add(key);
+                    continue;
+                }
+                CubicNetworking.sendCube(player, cube);
+                this.trackedCubesSent++;
+                queue.remove(key);
+                sent++;
+            }
+        }
     }
 
     public boolean hasLoadedCube(CloPos pos) {
@@ -953,19 +1028,23 @@ public class CubeMap {
 
     public void updatePlayerPosition(ServerPlayer player) {
         CloPos center = this.cloPosForBlock(player.blockPosition());
-        CubicPlayerTracker tracker = (CubicPlayerTracker) player;
-        CubeTrackingView oldView = tracker.cubicchunks$getCubeTrackingView();
-        CubeTrackingView newView = CubeTrackingView.of(center, this.playerTrackingDistance);
+        int horizontal = this.playerTrackingDistance;
+        int vertical = Math.abs(player.getDeltaMovement().y) > FAST_VERTICAL_THRESHOLD
+                ? FAST_VERTICAL_DISTANCE : NORMAL_VERTICAL_DISTANCE;
+        CubeTrackingView oldView = ((CubicPlayerTracker) player).cubicchunks$getCubeTrackingView();
+        CubeTrackingView newView = CubeTrackingView.of(center.getX(), center.getY(), center.getZ(),
+                horizontal, vertical);
         if (oldView != null && oldView.centerX() == center.getX() && oldView.centerY() == center.getY()
                 && oldView.centerZ() == center.getZ()
-                && oldView.horizontalDistance() == this.playerTrackingDistance) {
+                && oldView.horizontalDistance() == horizontal
+                && oldView.verticalDistance() == vertical) {
             return;
         }
         List<CloPos> added = new ArrayList<>();
         List<CloPos> removed = new ArrayList<>();
         CubeTrackingView.difference(oldView, newView, added::add, removed::add);
         this.applyTrackingDelta(player, added, removed);
-        tracker.cubicchunks$setCubeTrackingView(newView);
+        ((CubicPlayerTracker) player).cubicchunks$setCubeTrackingView(newView);
     }
 
     public void applyTrackingDelta(ServerPlayer player, List<CloPos> added, List<CloPos> removed) {
@@ -974,7 +1053,12 @@ public class CubeMap {
             CubeHolder holder = this.getOrCreateHolder(pos.asLong());
             this.updateCubeScheduling(pos.asLong(), 31, holder, MAX_LEVEL);
             if (this.getOrLoadCube(pos) != null) {
-                this.sendCubeToPlayer(player, pos);
+                if (player == null) {
+                    // Smoke/test path: count immediately with no real connection.
+                    this.sendCubeToPlayer(null, pos);
+                } else {
+                    this.enqueueSend(player, pos);
+                }
             } else {
                 // Not in memory or on disk: hand off to the tick-oriented generation queue so
                 // we never block the packet handler / server thread with noise generation.
@@ -985,6 +1069,12 @@ public class CubeMap {
             this.playerTickets.removeTicket(CubicTicketType.PLAYER, pos, 31);
             CubeHolder holder = this.updatingCubeMap.get(pos.asLong());
             this.updateCubeScheduling(pos.asLong(), MAX_LEVEL + 1, holder, 31);
+            if (player != null) {
+                LongOpenHashSet queue = this.streamQueue.get(player.getUUID());
+                if (queue != null) {
+                    queue.remove(pos.asLong());
+                }
+            }
             this.dropCubeFromPlayer(player, pos);
         }
     }
