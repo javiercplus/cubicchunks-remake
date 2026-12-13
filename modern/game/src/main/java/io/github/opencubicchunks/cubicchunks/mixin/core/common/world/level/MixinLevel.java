@@ -21,6 +21,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.BaseRailBlock;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -49,9 +50,11 @@ public abstract class MixinLevel {
             cir.setReturnValue(map.getBlockState(pos));
             return;
         }
-        LevelCube clientCube = this.cc_clientCubeFor(pos);
-        if (clientCube != null) {
-            cir.setReturnValue(clientCube.getBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ())));
+        if (this.cc_isOutOfRangeClientCubic(pos.getY())) {
+            LevelCube clientCube = this.cc_clientCubeFor(pos);
+            cir.setReturnValue(clientCube == null
+                    ? Blocks.AIR.defaultBlockState()
+                    : clientCube.getBlockState(local(pos.getX()), local(pos.getY()), local(pos.getZ())));
         }
     }
 
@@ -62,9 +65,11 @@ public abstract class MixinLevel {
             cir.setReturnValue(map.getFluidState(pos));
             return;
         }
-        LevelCube clientCube = this.cc_clientCubeFor(pos);
-        if (clientCube != null) {
-            cir.setReturnValue(clientCube.getFluidState(local(pos.getX()), local(pos.getY()), local(pos.getZ())));
+        if (this.cc_isOutOfRangeClientCubic(pos.getY())) {
+            LevelCube clientCube = this.cc_clientCubeFor(pos);
+            cir.setReturnValue(clientCube == null
+                    ? Blocks.AIR.defaultBlockState().getFluidState()
+                    : clientCube.getFluidState(local(pos.getX()), local(pos.getY()), local(pos.getZ())));
         }
     }
 
@@ -75,9 +80,9 @@ public abstract class MixinLevel {
             cir.setReturnValue(map.getBlockEntity(pos));
             return;
         }
-        LevelCube clientCube = this.cc_clientCubeFor(pos);
-        if (clientCube != null) {
-            cir.setReturnValue(clientCube.getBlockEntity(pos));
+        if (this.cc_isOutOfRangeClientCubic(pos.getY())) {
+            LevelCube clientCube = this.cc_clientCubeFor(pos);
+            cir.setReturnValue(clientCube == null ? null : clientCube.getBlockEntity(pos));
         }
     }
 
@@ -90,14 +95,16 @@ public abstract class MixinLevel {
             ci.cancel();
             return;
         }
-        LevelCube clientCube = this.cc_clientCubeFor(pos);
-        if (clientCube != null) {
-            Level level = (Level) (Object) this;
-            blockEntity.setLevel(level);
-            blockEntity.clearRemoved();
-            clientCube.setBlockEntity(blockEntity);
-            CubeTickingBlockEntity.register(level, clientCube, blockEntity);
-            CubicClientCubes.notifyBlockUpdated(pos);
+        if (this.cc_isOutOfRangeClientCubic(pos.getY())) {
+            LevelCube clientCube = this.cc_clientCubeFor(pos);
+            if (clientCube != null) {
+                Level level = (Level) (Object) this;
+                blockEntity.setLevel(level);
+                blockEntity.clearRemoved();
+                clientCube.setBlockEntity(blockEntity);
+                CubeTickingBlockEntity.register(level, clientCube, blockEntity);
+                CubicClientCubes.notifyBlockUpdated(pos);
+            }
             ci.cancel();
         }
     }
@@ -110,10 +117,12 @@ public abstract class MixinLevel {
             ci.cancel();
             return;
         }
-        LevelCube clientCube = this.cc_clientCubeFor(pos);
-        if (clientCube != null) {
-            clientCube.removeBlockEntity(pos);
-            CubicClientCubes.notifyBlockUpdated(pos);
+        if (this.cc_isOutOfRangeClientCubic(pos.getY())) {
+            LevelCube clientCube = this.cc_clientCubeFor(pos);
+            if (clientCube != null) {
+                clientCube.removeBlockEntity(pos);
+                CubicClientCubes.notifyBlockUpdated(pos);
+            }
             ci.cancel();
         }
     }
@@ -127,9 +136,10 @@ public abstract class MixinLevel {
             cir.setReturnValue(cc_setServerCubicBlock(level, map, pos, state, flags, recursionLeft));
             return;
         }
-        LevelCube clientCube = this.cc_clientCubeFor(pos);
-        if (clientCube != null) {
-            cir.setReturnValue(cc_setClientCubicBlock(level, clientCube, pos, state, flags, recursionLeft));
+        if (this.cc_isOutOfRangeClientCubic(pos.getY())) {
+            LevelCube clientCube = this.cc_clientCubeFor(pos);
+            cir.setReturnValue(clientCube != null
+                    && cc_setClientCubicBlock(level, clientCube, pos, state, flags, recursionLeft));
         }
     }
 
@@ -302,6 +312,16 @@ public abstract class MixinLevel {
             CloPos cloPos = CloPos.cube(pos.getX() >> shift, pos.getY() >> shift, pos.getZ() >> shift);
             cir.setReturnValue(map.hasLoadedCube(cloPos));
         }
+    }
+
+    @Unique
+    private boolean cc_isOutOfRangeClientCubic(int y) {
+        Object self = this;
+        if (self instanceof ServerLevel || !CubicLevels.isCubicLevel((Level) self)) {
+            return false;
+        }
+        Level level = (Level) self;
+        return y < level.getMinY() || y >= level.getMaxY();
     }
 
     @Unique

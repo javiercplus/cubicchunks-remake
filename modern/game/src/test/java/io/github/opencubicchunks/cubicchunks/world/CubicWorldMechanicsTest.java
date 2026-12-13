@@ -12,6 +12,7 @@ import java.util.List;
 
 import io.github.opencubicchunks.cc_core.api.CubicConstants;
 import io.github.opencubicchunks.cubicchunks.network.CubePayload;
+import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
 import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.util.CubicRuntime;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
@@ -177,6 +178,42 @@ class CubicWorldMechanicsTest {
             assertNotNull(removed);
             decoded.removeBlockEntity(chestPos);
             assertNull(decoded.getBlockEntity(chestPos));
+        }
+    }
+
+    @Test
+    void overwritingChestWithDeepslateOrSoulLanternRemovesOrphanBlockEntityAndClientSyncIsSafe() {
+        int shift = CubicConstants.SIZE_BITS;
+        for (int y : new int[]{-20_000_000, -1_000_000}) {
+            CloPos cloPos = CloPos.cube(0, y >> shift, 0);
+            LevelCube cube = new LevelCube(cloPos, factory);
+
+            BlockPos chestPos1 = new BlockPos(2, y, 2);
+            setInCube(cube, chestPos1, Blocks.CHEST.defaultBlockState());
+            cube.setBlockEntity(new ChestBlockEntity(chestPos1, Blocks.CHEST.defaultBlockState()));
+            assertNotNull(cube.getBlockEntity(chestPos1));
+
+            setInCube(cube, chestPos1, Blocks.DEEPSLATE.defaultBlockState());
+            assertNull(cube.getBlockEntity(chestPos1), "Deepslate overwrite must remove orphan ChestBlockEntity");
+
+            BlockPos chestPos2 = new BlockPos(4, y, 4);
+            setInCube(cube, chestPos2, Blocks.CHEST.defaultBlockState());
+            cube.setBlockEntity(new ChestBlockEntity(chestPos2, Blocks.CHEST.defaultBlockState()));
+            setInCube(cube, chestPos2, Blocks.SOUL_LANTERN.defaultBlockState());
+            assertNull(cube.getBlockEntity(chestPos2), "Soul lantern overwrite must remove orphan ChestBlockEntity");
+
+            LevelCube decoded = CubeSerializableData.parse(
+                    CubeSerializableData.copyOf(cube).write(registryAccess), factory, registryAccess);
+            assertNull(decoded.getBlockEntity(chestPos1));
+            assertNull(decoded.getBlockEntity(chestPos2));
+
+            // Client cube cache setBlockLocal must never throw when cube is absent or present
+            CubicClientCubes.clear();
+            assertFalse(CubicClientCubes.setBlockLocal(2, y, 2, Blocks.STONE.defaultBlockState()));
+            CubicClientCubes.accept(new CubePayload(cube));
+            assertTrue(CubicClientCubes.setBlockLocal(2, y, 2, Blocks.STONE.defaultBlockState()));
+            assertEquals(Blocks.STONE.defaultBlockState(), getInCube(cube, chestPos1));
+            CubicClientCubes.clear();
         }
     }
 

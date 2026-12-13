@@ -82,8 +82,13 @@ public final class CubeSerializableData {
 
     public static ListTag blockEntitiesToTag(LevelCube cube, HolderLookup.Provider provider) {
         ListTag list = new ListTag();
+        int mask = LevelCube.SIZE - 1;
         for (BlockEntity blockEntity : cube.getBlockEntities().values()) {
             BlockPos pos = blockEntity.getBlockPos();
+            BlockState state = cube.getBlockState(pos.getX() & mask, pos.getY() & mask, pos.getZ() & mask);
+            if (!state.hasBlockEntity() || !blockEntity.isValidBlockState(state)) {
+                continue;
+            }
             CompoundTag entry = new CompoundTag();
             entry.putInt("x", pos.getX());
             entry.putInt("y", pos.getY());
@@ -109,8 +114,11 @@ public final class CubeSerializableData {
                 continue;
             }
             BlockState state = cube.getBlockState(pos.getX() & mask, pos.getY() & mask, pos.getZ() & mask);
+            if (!state.hasBlockEntity()) {
+                continue;
+            }
             BlockEntity blockEntity = BlockEntity.loadStatic(pos, state, data, provider);
-            if (blockEntity != null) {
+            if (blockEntity != null && blockEntity.isValidBlockState(state) && blockEntity.getType().isValid(state)) {
                 cube.setBlockEntity(blockEntity);
             }
         }

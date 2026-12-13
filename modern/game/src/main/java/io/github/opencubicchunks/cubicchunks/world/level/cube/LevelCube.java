@@ -103,6 +103,16 @@ public class LevelCube implements CubeAccess {
         if (old != state) {
             this.dirty = true;
             int globalY = this.pos.getY() * SIZE + localY;
+            if (!this.blockEntities.isEmpty()) {
+                BlockPos worldPos = new BlockPos(
+                        this.pos.getX() * SIZE + localX,
+                        globalY,
+                        this.pos.getZ() * SIZE + localZ);
+                BlockEntity existing = this.blockEntities.get(worldPos);
+                if (existing != null && (!state.hasBlockEntity() || !existing.isValidBlockState(state))) {
+                    this.removeBlockEntity(worldPos);
+                }
+            }
             int heightIndex = localX + localZ * SIZE;
             if (!state.isAir() && globalY > this.heightmap[heightIndex]) {
                 this.heightmap[heightIndex] = globalY;
