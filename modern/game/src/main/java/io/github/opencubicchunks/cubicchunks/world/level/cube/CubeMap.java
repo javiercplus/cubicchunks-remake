@@ -22,6 +22,7 @@ import io.github.opencubicchunks.cubicchunks.server.level.CubicTicketStorage;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicTicketType;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.storage.CubeRegionStorage;
+import io.github.opencubicchunks.cubicchunks.world.level.cube.storage.CubeWriteQueue;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -67,6 +68,7 @@ public class CubeMap {
     private final Map<Long, CompletableFuture<LevelCube>> inFlight = new HashMap<>();
     private final ExecutorService generatorPool;
     private final CubeRegionStorage storage;
+    private final CubeWriteQueue writeQueue;
     private final CubicTicketStorage playerTickets = new CubicTicketStorage();
     private final int playerTrackingDistance;
     private int trackedCubesSent;
@@ -77,6 +79,7 @@ public class CubeMap {
         this.level = level;
         this.factory = PalettedContainerFactory.create(level.registryAccess());
         this.storage = new CubeRegionStorage(storageDir);
+        this.writeQueue = new CubeWriteQueue(this.storage);
         this.playerTrackingDistance = serverConfigCubeDistance();
         int threads = Math.max(2, Runtime.getRuntime().availableProcessors() / 2);
         this.generatorPool = Executors.newFixedThreadPool(threads, runnable -> {
@@ -274,14 +277,20 @@ public class CubeMap {
     }
 
     public void saveAll(boolean flush) {
+        int queued = 0;
         for (LevelCube cube : this.loadedCubes.values()) {
             try {
-                this.storage.save(cube, this.level.registryAccess());
-            } catch (IOException e) {
-                LOGGER.error("Failed to save cube {}", cube.getCloPos(), e);
+                this.writeQueue.queue(cube, this.level.registryAccess());
+                queued++;
+            } catch (RuntimeException e) {
+                LOGGER.error("Failed to serialize cube {}", cube.getCloPos(), e);
             }
         }
-        LOGGER.info("CUBICCHUNKS_SMOKE saved {} cubes under {}", this.loadedCubes.size(), this.storage.root());
+        if (flush) {
+            this.writeQueue.flush();
+        }
+        LOGGER.info("CUBICCHUNKS_SAVE queued {} cube writes (flush={}, pending={})",
+                queued, flush, this.writeQueue.pendingCount());
     }
 
     public void tickRandomBlocks() {

@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
@@ -24,7 +25,18 @@ public final class CubeRegionStorage {
 
     public void save(LevelCube cube, HolderLookup.Provider provider) throws IOException {
         Files.createDirectories(this.root);
-        NbtIo.writeCompressed(CubeSerializableData.copyOf(cube).write(provider), path(cube.getCloPos()));
+        NbtIo.writeCompressed(this.serialize(cube, provider), path(cube.getCloPos()));
+    }
+
+    /** Snapshot a cube to an in-memory tag on the caller's thread (cheap, no disk). */
+    public CompoundTag serialize(LevelCube cube, HolderLookup.Provider provider) {
+        return CubeSerializableData.copyOf(cube).write(provider);
+    }
+
+    /** Compress and write a pre-serialized tag to disk. Safe to call from an I/O thread. */
+    public void writeTag(CompoundTag tag, CloPos pos) throws IOException {
+        Files.createDirectories(this.root);
+        NbtIo.writeCompressed(tag, path(pos));
     }
 
     public LevelCube load(CloPos pos, PalettedContainerFactory factory, HolderLookup.Provider provider) throws IOException {

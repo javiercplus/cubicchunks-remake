@@ -48,4 +48,13 @@ public final class CubicRuntime {
     public static boolean isInsideWorldHorizontal(int x, int z) {
         return Math.abs(x) <= 29_999_999 && Math.abs(z) <= 29_999_999;
     }
+
+    /**
+     * Whether the bottom bedrock layer at {@code y} should be opened (replaced with deepslate)
+     * so survival players can dig from the surface straight into the 3D caves below.
+     * Only the lowest few layers of an overworld-like dimension ({@code minY <= -60}) are opened.
+     */
+    public static boolean opensBottomBedrock(boolean cubic, int y, int minY) {
+        return cubic && minY <= -60 && y >= minY && y <= minY + 4;
+    }
 }

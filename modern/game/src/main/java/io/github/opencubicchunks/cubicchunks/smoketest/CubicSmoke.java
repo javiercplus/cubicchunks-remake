@@ -59,6 +59,11 @@ public final class CubicSmoke {
                 overworld.isInWorldBounds(new BlockPos(0, -200, 0)),
                 CubicRuntime.isOutsideBuildHeight(500, overworld.getMinY(), overworld.getMaxY()),
                 CubicRuntime.isOutsideBuildHeight(-200, overworld.getMinY(), overworld.getMaxY()));
+        overworld.getChunk(0, 0);
+        LOGGER.info("CUBICCHUNKS_BEDROCK y-64={} y-62={} y-60={}",
+                overworld.getBlockState(new BlockPos(0, -64, 0)),
+                overworld.getBlockState(new BlockPos(0, -62, 0)),
+                overworld.getBlockState(new BlockPos(0, -60, 0)));
         try {
             Class.forName("net.minecraft.server.level.ServerPlayer");
             LOGGER.info("CUBICCHUNKS_SMOKE ServerPlayer loaded (cube tracking mixin applied)");

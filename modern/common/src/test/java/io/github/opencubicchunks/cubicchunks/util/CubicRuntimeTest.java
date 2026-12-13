@@ -38,4 +38,17 @@ class CubicRuntimeTest {
         assertFalse(CubicRuntime.isInsideWorldHorizontal(30_000_000, 0));
         assertFalse(CubicRuntime.isInsideWorldHorizontal(0, -30_000_000));
     }
+
+    @Test
+    void opensBottomBedrockOnlyInCubicOverworld() {
+        // cubic, overworld floor at -64: only the lowest 5 layers are opened
+        assertTrue(CubicRuntime.opensBottomBedrock(true, -64, -64));
+        assertTrue(CubicRuntime.opensBottomBedrock(true, -60, -64));
+        assertFalse(CubicRuntime.opensBottomBedrock(true, -59, -64));
+        assertFalse(CubicRuntime.opensBottomBedrock(true, 0, -64));
+        // disabled: never open
+        assertFalse(CubicRuntime.opensBottomBedrock(false, -64, -64));
+        // nether-like floor above -60: leave intact
+        assertFalse(CubicRuntime.opensBottomBedrock(true, 0, 0));
+    }
 }
