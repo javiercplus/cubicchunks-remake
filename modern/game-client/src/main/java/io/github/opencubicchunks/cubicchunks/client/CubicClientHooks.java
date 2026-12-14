@@ -105,18 +105,25 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
         int sectionZ = pos.getZ() * LevelCube.SECTIONS_PER_AXIS;
         boolean outOfRange = CubicRenderMath.isOutsideVanillaSections(sectionY,
                 level.getMinSectionY(), level.getMaxSectionY() + 1);
-        for (int sx = sectionX; sx < sectionX + LevelCube.SECTIONS_PER_AXIS; sx++) {
-            for (int sy = sectionY; sy < sectionY + LevelCube.SECTIONS_PER_AXIS; sy++) {
-                for (int sz = sectionZ; sz < sectionZ + LevelCube.SECTIONS_PER_AXIS; sz++) {
+        boolean hasBlockEntities = !cube.getBlockEntities().isEmpty();
+        boolean anyMarked = false;
+        for (int lx = 0; lx < LevelCube.SECTIONS_PER_AXIS; lx++) {
+            int sx = sectionX + lx;
+            for (int ly = 0; ly < LevelCube.SECTIONS_PER_AXIS; ly++) {
+                int sy = sectionY + ly;
+                boolean outside = CubicRenderMath.isOutsideVanillaSections(sy,
+                        level.getMinSectionY(), level.getMaxSectionY() + 1);
+                for (int lz = 0; lz < LevelCube.SECTIONS_PER_AXIS; lz++) {
+                    int sz = sectionZ + lz;
                     markDirty(level, sx, sy, sz);
-                    if (!SODIUM && CubicRenderMath.isOutsideVanillaSections(sy,
-                            level.getMinSectionY(), level.getMaxSectionY() + 1)) {
+                    if (!SODIUM && outside && (hasBlockEntities || !cube.getSection(lx, ly, lz).hasOnlyAir())) {
                         CubicRenderSections.markDirty(sx, sy, sz, false);
+                        anyMarked = true;
                     }
                 }
             }
         }
-        if (!SODIUM) {
+        if (!SODIUM && anyMarked) {
             CubicRenderSections.invalidateOcclusion();
         }
         LOGGER.debug("CubicChunks client received cube {} (sections y={}, outOfRange={})",

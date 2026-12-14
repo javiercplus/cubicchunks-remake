@@ -87,6 +87,7 @@ public class CubeMap {
     private final ExecutorService generatorPool;
     private final CubeRegionStorage storage;
     private final CubeWriteQueue writeQueue;
+    private final CubicColumnCache columnCache = new CubicColumnCache();
     private final CubicTicketStorage playerTickets = new CubicTicketStorage();
     private final int playerTrackingDistance;
     private int trackedCubesSent;
@@ -232,13 +233,21 @@ public class CubeMap {
         }
     }
 
+    private static final long MAX_INSTALL_NANOS_PER_TICK = 10_000_000L;
+    private static final int MAX_AUTOSAVE_PER_TICK = 16;
+
     /** Installs finished background cubes and streams them to every observing player. */
     private void drainCompletedGeneration() {
         if (this.inFlight.isEmpty()) {
             return;
         }
+        long deadlineNs = System.nanoTime() + MAX_INSTALL_NANOS_PER_TICK;
+        int installed = 0;
         Iterator<Map.Entry<Long, CompletableFuture<LevelCube>>> it = this.inFlight.entrySet().iterator();
         while (it.hasNext()) {
+            if (installed > 0 && System.nanoTime() >= deadlineNs) {
+                break;
+            }
             Map.Entry<Long, CompletableFuture<LevelCube>> entry = it.next();
             CompletableFuture<LevelCube> future = entry.getValue();
             if (!future.isDone()) {
@@ -263,6 +272,7 @@ public class CubeMap {
             for (ServerPlayer player : this.getPlayers(pos)) {
                 this.enqueueSend(player, pos);
             }
+            installed++;
             LOGGER.debug("CUBICCHUNKS_GEN installed cube {} for {} observer(s)", pos,
                     this.getPlayers(pos).size());
         }
@@ -394,7 +404,11 @@ public class CubeMap {
 
     public void saveAll(boolean flush) {
         int queued = 0;
+        int limit = flush ? Integer.MAX_VALUE : MAX_AUTOSAVE_PER_TICK;
         for (LevelCube cube : this.loadedCubes.values()) {
+            if (queued >= limit) {
+                break;
+            }
             if (!cube.isDirty()) {
                 continue;
             }
@@ -409,8 +423,10 @@ public class CubeMap {
         if (flush) {
             this.writeQueue.flush();
         }
-        LOGGER.info("CUBICCHUNKS_SAVE queued {} dirty cube writes (flush={}, pending={})",
-                queued, flush, this.writeQueue.pendingCount());
+        if (queued > 0 || flush) {
+            LOGGER.info("CUBICCHUNKS_SAVE queued {} dirty cube writes (flush={}, pending={})",
+                    queued, flush, this.writeQueue.pendingCount());
+        }
     }
 
     /**
@@ -485,6 +501,7 @@ public class CubeMap {
         int baseY = pos.getY() * LevelCube.SIZE;
         int baseZ = pos.getZ() * LevelCube.SIZE;
         int sections = LevelCube.SECTIONS_PER_AXIS;
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         for (int sy = 0; sy < sections; sy++) {
             for (int sz = 0; sz < sections; sz++) {
                 for (int sx = 0; sx < sections; sx++) {
@@ -495,8 +512,8 @@ public class CubeMap {
                         int cx = sx * 16 + lx;
                         int cy = sy * 16 + ly;
                         int cz = sz * 16 + lz;
-                        consumer.accept(new BlockPos(baseX + cx, baseY + cy, baseZ + cz),
-                                cube.getBlockState(cx, cy, cz));
+                        mutable.set(baseX + cx, baseY + cy, baseZ + cz);
+                        consumer.accept(mutable, cube.getBlockState(cx, cy, cz));
                     }
                 }
             }
@@ -581,12 +598,34 @@ public class CubeMap {
         boolean fullyAbove = originY >= maxY;
         boolean fullyBelow = originY + LevelCube.SIZE <= minY;
         if (!fullyAbove) {
+            CubicColumnCache.ColumnData cachedColumn = null;
+            if (!fullyBelow) {
+                cachedColumn = this.columnCache.get(pos.getX(), pos.getZ());
+                if (cachedColumn == null) {
+                    int colCount = LevelCube.SIZE * LevelCube.SIZE;
+                    NoiseColumn[] cols = new NoiseColumn[colCount];
+                    int[] surfaces = new int[colCount];
+                    for (int cx = 0; cx < LevelCube.SIZE; cx++) {
+                        for (int cz = 0; cz < LevelCube.SIZE; cz++) {
+                            int idx = cx * LevelCube.SIZE + cz;
+                            NoiseColumn column = generator.getBaseColumn(originX + cx, originZ + cz, this.level, randomState);
+                            cols[idx] = column;
+                            surfaces[idx] = findSurface(column, minY, maxY);
+                        }
+                    }
+                    cachedColumn = new CubicColumnCache.ColumnData(cols, surfaces);
+                    this.columnCache.put(pos.getX(), pos.getZ(), cachedColumn);
+                }
+            }
             for (int x = 0; x < LevelCube.SIZE; x++) {
                 for (int z = 0; z < LevelCube.SIZE; z++) {
-                    NoiseColumn column = fullyBelow
-                            ? null
-                            : generator.getBaseColumn(originX + x, originZ + z, this.level, randomState);
-                    int surfaceY = column == null ? Integer.MIN_VALUE : findSurface(column, minY, maxY);
+                    NoiseColumn column = null;
+                    int surfaceY = Integer.MIN_VALUE;
+                    if (cachedColumn != null) {
+                        int idx = x * LevelCube.SIZE + z;
+                        column = cachedColumn.columns()[idx];
+                        surfaceY = cachedColumn.surfaceY()[idx];
+                    }
                     boolean underwater = surfaceY < seaLevel - 1;
                     for (int y = 0; y < LevelCube.SIZE; y++) {
                         int worldY = originY + y;

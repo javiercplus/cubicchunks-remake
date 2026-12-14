@@ -45,12 +45,14 @@ public final class CubeWriteQueue {
         });
     }
 
-    /** Snapshot the cube and queue its disk write; returns immediately. */
+    /** Snapshot the cube and queue its NBT encoding + disk write off-thread; returns immediately. */
     public void queue(LevelCube cube, HolderLookup.Provider provider) {
-        CompoundTag tag = this.storage.serialize(cube, provider);
+        this.pending.removeIf(CompletableFuture::isDone);
+        CubeSerializableData snapshot = CubeSerializableData.copyOf(cube);
         CloPos pos = cube.getCloPos();
         this.pending.add(CompletableFuture.runAsync(() -> {
             try {
+                CompoundTag tag = snapshot.write(provider);
                 this.storage.writeTag(tag, pos);
             } catch (IOException e) {
                 LOGGER.error("Failed to write cube {}", pos, e);

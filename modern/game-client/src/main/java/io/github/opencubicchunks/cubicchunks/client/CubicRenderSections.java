@@ -1,6 +1,8 @@
 package io.github.opencubicchunks.cubicchunks.client;
 
 import java.lang.reflect.Constructor;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -235,6 +237,7 @@ public final class CubicRenderSections {
                 || !io.github.opencubicchunks.cubicchunks.util.CubicLevels.isCubicLevel(minecraft.level)) {
             return;
         }
+        List<SectionRenderDispatcher.RenderSection> added = null;
         for (SectionRenderDispatcher.RenderSection section : SECTIONS.values()) {
             CubicRenderSectionAccess access = (CubicRenderSectionAccess) section;
             int sx;
@@ -255,8 +258,26 @@ public final class CubicRenderSections {
                 continue;
             }
             if (!visible.contains(section) && frustum.isVisible(section.getBoundingBox())) {
-                visible.add(section);
+                if (added == null) {
+                    added = new ArrayList<>();
+                }
+                added.add(section);
             }
+        }
+        if (added != null) {
+            if (added.size() > 1) {
+                int camX = camera.x();
+                int camY = camera.y();
+                int camZ = camera.z();
+                added.sort(Comparator.comparingLong(sec -> {
+                    CubicRenderSectionAccess a = (CubicRenderSectionAccess) sec;
+                    long dx = (a.cubicchunks$hasFullCoords() ? a.cubicchunks$sectionX() : SectionPos.x(sec.getSectionNode())) - camX;
+                    long dy = (a.cubicchunks$hasFullCoords() ? a.cubicchunks$sectionY() : SectionPos.y(sec.getSectionNode())) - camY;
+                    long dz = (a.cubicchunks$hasFullCoords() ? a.cubicchunks$sectionZ() : SectionPos.z(sec.getSectionNode())) - camZ;
+                    return dx * dx + dy * dy + dz * dz;
+                }));
+            }
+            visible.addAll(added);
         }
     }
 
