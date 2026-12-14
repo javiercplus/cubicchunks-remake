@@ -24,6 +24,9 @@ public final class CubicClientCubes {
 
         default void blockDestruction(int breakerId, BlockPos pos, int progress) {
         }
+
+        default void blockEvent(BlockPos pos, net.minecraft.world.level.block.Block block, int b0, int b1) {
+        }
     }
 
     private static final Map<Long, LevelCube> CUBES = new ConcurrentHashMap<>();
@@ -79,6 +82,13 @@ public final class CubicClientCubes {
         Listener current = listener;
         if (current != null) {
             current.blockDestruction(payload.breakerId(), payload.pos(), payload.progress());
+        }
+    }
+
+    public static void applyBlockEvent(CubeBlockEventPayload payload) {
+        Listener current = listener;
+        if (current != null) {
+            current.blockEvent(payload.pos(), payload.block(), payload.b0(), payload.b1());
         }
     }
 

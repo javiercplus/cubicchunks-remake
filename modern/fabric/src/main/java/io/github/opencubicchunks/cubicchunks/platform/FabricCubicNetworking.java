@@ -2,6 +2,7 @@ package io.github.opencubicchunks.cubicchunks.platform;
 
 import io.github.opencubicchunks.cubicchunks.network.CubeBlockUpdatePayload;
 import io.github.opencubicchunks.cubicchunks.network.CubeBlockDestructionPayload;
+import io.github.opencubicchunks.cubicchunks.network.CubeBlockEventPayload;
 import io.github.opencubicchunks.cubicchunks.network.CubePayload;
 import io.github.opencubicchunks.cubicchunks.network.CubeUseItemOnHandler;
 import io.github.opencubicchunks.cubicchunks.network.CubeUseItemOnPayload;
@@ -23,6 +24,7 @@ public final class FabricCubicNetworking implements CubicNetworking.INetworking 
         PayloadTypeRegistry.clientboundPlay().register(DropCubePayload.TYPE, DropCubePayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(CubeBlockUpdatePayload.TYPE, CubeBlockUpdatePayload.STREAM_CODEC);
         PayloadTypeRegistry.clientboundPlay().register(CubeBlockDestructionPayload.TYPE, CubeBlockDestructionPayload.STREAM_CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(CubeBlockEventPayload.TYPE, CubeBlockEventPayload.STREAM_CODEC);
         PayloadTypeRegistry.serverboundPlay().register(CubeUseItemOnPayload.TYPE, CubeUseItemOnPayload.STREAM_CODEC);
         ServerPlayNetworking.registerGlobalReceiver(CubeUseItemOnPayload.TYPE, (payload, context) ->
                 context.server().execute(() -> CubeUseItemOnHandler.handle(context.player(), payload)));
@@ -46,5 +48,11 @@ public final class FabricCubicNetworking implements CubicNetworking.INetworking 
     @Override
     public void sendBlockDestruction(ServerPlayer player, int breakerId, BlockPos pos, int progress) {
         ServerPlayNetworking.send(player, new CubeBlockDestructionPayload(breakerId, pos.getX(), pos.getY(), pos.getZ(), progress));
+    }
+
+    @Override
+    public void sendBlockEvent(ServerPlayer player, BlockPos pos,
+                               net.minecraft.world.level.block.Block block, int b0, int b1) {
+        ServerPlayNetworking.send(player, CubeBlockEventPayload.of(pos, block, b0, b1));
     }
 }

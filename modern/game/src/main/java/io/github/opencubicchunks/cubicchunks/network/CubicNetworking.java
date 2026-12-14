@@ -19,6 +19,9 @@ public final class CubicNetworking {
         void sendBlockUpdate(ServerPlayer player, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState state);
 
         void sendBlockDestruction(ServerPlayer player, int breakerId, net.minecraft.core.BlockPos pos, int progress);
+
+        void sendBlockEvent(ServerPlayer player, net.minecraft.core.BlockPos pos,
+                            net.minecraft.world.level.block.Block block, int b0, int b1);
     }
 
     private static volatile INetworking impl;
@@ -68,6 +71,14 @@ public final class CubicNetworking {
         INetworking networking = impl;
         if (networking != null) {
             networking.sendBlockDestruction(player, breakerId, pos, progress);
+        }
+    }
+
+    public static void sendBlockEvent(ServerPlayer player, net.minecraft.core.BlockPos pos,
+                                      net.minecraft.world.level.block.Block block, int b0, int b1) {
+        INetworking networking = impl;
+        if (networking != null) {
+            networking.sendBlockEvent(player, pos, block, b0, b1);
         }
     }
 }

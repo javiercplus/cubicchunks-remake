@@ -1,11 +1,14 @@
 package io.github.opencubicchunks.cubicchunks.client;
 
+import io.github.opencubicchunks.cc_core.api.CubicConstants;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
 import io.github.opencubicchunks.cubicchunks.server.level.CubicRenderMath;
 import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
 import io.github.opencubicchunks.cubicchunks.world.level.chunklike.CloPos;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.CubeTickingBlockEntity;
 import io.github.opencubicchunks.cubicchunks.world.level.cube.LevelCube;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -155,6 +158,46 @@ public final class CubicClientHooks implements CubicClientCubes.Listener {
         ClientLevel level = currentLevel();
         if (level != null) {
             level.setServerVerifiedBlockState(pos, state, 19);
+            if (CubicLevels.isCubicLevel(level)
+                    && (pos.getY() < level.getMinY() || pos.getY() >= level.getMaxY())) {
+                int shift = CubicConstants.SIZE_BITS;
+                LevelCube cube = CubicClientCubes.get(
+                        CloPos.cube(pos.getX() >> shift, pos.getY() >> shift, pos.getZ() >> shift).asLong());
+                if (cube != null && state.hasBlockEntity()) {
+                    BlockEntity existing = cube.getBlockEntity(pos);
+                    if (existing != null && !existing.isValidBlockState(state)) {
+                        cube.removeBlockEntity(pos);
+                        existing = null;
+                    }
+                    if (existing == null && state.getBlock() instanceof EntityBlock entityBlock) {
+                        BlockEntity created = entityBlock.newBlockEntity(pos, state);
+                        if (created != null) {
+                            level.setBlockEntity(created);
+                        }
+                    } else if (existing != null) {
+                        existing.setBlockState(state);
+                        existing.setLevel(level);
+                        existing.clearRemoved();
+                        CubeTickingBlockEntity.register(level, cube, existing);
+                    }
+                }
+            }
+        }
+    }
+
+    @Override
+    public void blockEvent(BlockPos pos, Block block, int b0, int b1) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) {
+            return;
+        }
+        if (Thread.currentThread() != minecraft.getRunningThread()) {
+            minecraft.execute(() -> this.blockEvent(pos, block, b0, b1));
+            return;
+        }
+        ClientLevel level = currentLevel();
+        if (level != null) {
+            level.blockEvent(pos, block, b0, b1);
         }
     }
 

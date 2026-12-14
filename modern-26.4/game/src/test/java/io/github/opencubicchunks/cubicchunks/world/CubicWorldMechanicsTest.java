@@ -7,10 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.reflect.Proxy;
 import java.util.Iterator;
 import java.util.List;
 
 import io.github.opencubicchunks.cc_core.api.CubicConstants;
+import io.github.opencubicchunks.cubicchunks.network.CubeBlockEventPayload;
 import io.github.opencubicchunks.cubicchunks.network.CubePayload;
 import io.github.opencubicchunks.cubicchunks.network.CubicClientCubes;
 import io.github.opencubicchunks.cubicchunks.util.CubicLevels;
@@ -21,6 +23,7 @@ import io.github.opencubicchunks.cubicchunks.world.level.cube.storage.CubeSerial
 import io.netty.buffer.Unpooled;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.IdMap;
 import net.minecraft.core.RegistryAccess;
@@ -30,6 +33,7 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -217,6 +221,47 @@ class CubicWorldMechanicsTest {
         }
     }
 
+    @Test
+    void torchBreaksWhenSupportBelowIsRemovedAndChestAnimatesViaBlockEventPayload() {
+        int shift = CubicConstants.SIZE_BITS;
+        RandomSource random = RandomSource.create(123L);
+        for (int y : new int[]{-302, -20_000_000}) {
+            CloPos cloPos = CloPos.cube(0, y >> shift, 0);
+            LevelCube cube = new LevelCube(cloPos, factory);
+
+            // 1. Torch support drop: stone at y, torch at y+1; break stone -> updateShape yields AIR
+            BlockPos stonePos = new BlockPos(3, y, 3);
+            BlockPos torchPos = stonePos.above();
+            setInCube(cube, stonePos, Blocks.STONE.defaultBlockState());
+            setInCube(cube, torchPos, Blocks.TORCH.defaultBlockState());
+            setInCube(cube, stonePos, Blocks.AIR.defaultBlockState());
+
+            LevelReader reader = levelReaderForCube(cube);
+            BlockState updatedTorch = getInCube(cube, torchPos).updateShape(
+                    reader, null, torchPos, Direction.DOWN, stonePos, Blocks.AIR.defaultBlockState(), random);
+            assertTrue(updatedTorch.isAir(), "Torch must break when support below is removed at Y=" + y);
+
+            // 2. Chest lid animation via CubeBlockEventPayload + lidAnimateTick
+            BlockPos chestPos = new BlockPos(6, y, 6);
+            BlockState chestState = Blocks.CHEST.defaultBlockState();
+            setInCube(cube, chestPos, chestState);
+            ChestBlockEntity chest = new ChestBlockEntity(chestPos, chestState);
+            cube.setBlockEntity(chest);
+
+            RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), registryAccess);
+            CubeBlockEventPayload.STREAM_CODEC.encode(buf, CubeBlockEventPayload.of(chestPos, Blocks.CHEST, 1, 1));
+            CubeBlockEventPayload decoded = CubeBlockEventPayload.STREAM_CODEC.decode(buf);
+            assertEquals(chestPos, decoded.pos());
+            assertEquals(Blocks.CHEST, decoded.block());
+            assertEquals(1, decoded.b0());
+            assertEquals(1, decoded.b1());
+
+            assertTrue(chest.triggerEvent(decoded.b0(), decoded.b1()));
+            ChestBlockEntity.lidAnimateTick(null, chestPos, chestState, chest);
+            assertTrue(chest.getOpenNess(1.0F) > 0.0F, "Chest lid must open after blockEvent + tick at Y=" + y);
+        }
+    }
+
     private static void setInCube(LevelCube cube, BlockPos pos, BlockState state) {
         cube.setBlockState(pos.getX() & (LevelCube.SIZE - 1),
                 pos.getY() & (LevelCube.SIZE - 1),
@@ -228,6 +273,19 @@ class CubicWorldMechanicsTest {
         return cube.getBlockState(pos.getX() & (LevelCube.SIZE - 1),
                 pos.getY() & (LevelCube.SIZE - 1),
                 pos.getZ() & (LevelCube.SIZE - 1));
+    }
+
+    private static LevelReader levelReaderForCube(LevelCube cube) {
+        return (LevelReader) Proxy.newProxyInstance(
+                LevelReader.class.getClassLoader(),
+                new Class<?>[]{LevelReader.class},
+                (proxy, method, args) -> {
+                    if ("getBlockState".equals(method.getName()) && args != null && args.length == 1
+                            && args[0] instanceof BlockPos p) {
+                        return getInCube(cube, p);
+                    }
+                    return null;
+                });
     }
 
     private static PalettedContainerFactory createFactory() {
